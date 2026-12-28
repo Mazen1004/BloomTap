@@ -222,7 +222,7 @@ export function shrub(seed: number, leaves = 170): THREE.BufferGeometry {
 }
 
 /** Dry desert scrub: low tangle of twigs with a few grey-green leaves. ~0.6 m. */
-export function scrub(seed: number): THREE.BufferGeometry {
+export function scrub(seed: number, depth = 2): THREE.BufferGeometry {
   const b = new Builder();
   const rnd = mulberry32(seed);
   const twig = lin(0x9a8062);
@@ -247,13 +247,13 @@ export function scrub(seed: number): THREE.BufferGeometry {
   };
   for (let i = 0; i < 5; i++) {
     const a = rnd() * Math.PI * 2;
-    grow(v3(), v3(Math.cos(a) * 0.8, 0.6 + rnd() * 0.4, Math.sin(a) * 0.8).normalize(), 0.22, 0.025, 2);
+    grow(v3(), v3(Math.cos(a) * 0.8, 0.6 + rnd() * 0.4, Math.sin(a) * 0.8).normalize(), depth < 2 ? 0.3 : 0.22, 0.025, depth);
   }
   return b.build();
 }
 
 /** Dead bush: bigger, bare, sun-bleached branches. ~1.2 m. */
-export function deadBush(seed: number): THREE.BufferGeometry {
+export function deadBush(seed: number, depth = 3): THREE.BufferGeometry {
   const b = new Builder();
   const rnd = mulberry32(seed);
   const wood = lin(0x9c8a72);
@@ -273,7 +273,7 @@ export function deadBush(seed: number): THREE.BufferGeometry {
   };
   for (let i = 0; i < 4; i++) {
     const a = rnd() * Math.PI * 2;
-    grow(v3(), v3(Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5).normalize(), 0.45, 0.05, 3);
+    grow(v3(), v3(Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5).normalize(), 0.45, 0.05, depth);
   }
   return b.build();
 }

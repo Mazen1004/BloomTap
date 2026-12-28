@@ -235,9 +235,9 @@ export class Scatter implements System {
         half: 88,
         seed: 12,
         near: [scrub(1), scrub(2), scrub(3)],
-        far: null,
+        far: [scrub(4, 1), scrub(5, 1)],
         material: stiff,
-        lod: 1e9,
+        lod: 28,
         cull: 110,
         shadow: true,
         scale: (pt, life, p) => {
@@ -252,9 +252,9 @@ export class Scatter implements System {
         half: 88,
         seed: 13,
         near: [deadBush(1), deadBush(2)],
-        far: null,
+        far: [deadBush(3, 2)],
         material: stiff,
-        lod: 1e9,
+        lod: 34,
         cull: 140,
         shadow: true,
         scale: (pt, life, p) => {
