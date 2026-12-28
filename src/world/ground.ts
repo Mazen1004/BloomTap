@@ -71,7 +71,7 @@ export class Field {
         const wet = g.water ? 1 : smoothstep(1.6, 0, g.shore);
         // Water and the well's stones grow nothing.
         const dw = Math.hypot(x - WELL.x, z - WELL.z);
-        const plantable = g.water ? 0 : smoothstep(WELL.radius + 0.1, WELL.radius + 0.6, dw);
+        const plantable = g.water ? 0 : smoothstep(WELL.radius + 0.1, WELL.radius + 0.6, dw) * smoothstep(0.05, 0.5, g.shore);
         if (g.water) {
           life = 0;
           prevLife = 0;
@@ -181,8 +181,8 @@ sand *= 0.95 + 0.05 * rip * ripFade + 0.05 * (n3 - 0.5) + 0.06 * (bt_noise(xz * 
 // Dry soil: pale, a little olive, so the edge of the meadow doesn't read as a brown ring.
 vec3 soil = mix(vec3(0.66, 0.56, 0.40), vec3(0.58, 0.52, 0.36), n2) * (0.92 + 0.1 * n3);
 vec3 grassC = mix(vec3(0.30, 0.40, 0.12), vec3(0.42, 0.50, 0.16), n1) * (0.85 + 0.25 * n2);
-vec3 forest = mix(vec3(0.30, 0.23, 0.13), vec3(0.42, 0.33, 0.18), n3) * (0.8 + 0.3 * n2);
-forest = mix(forest, vec3(0.28, 0.36, 0.13), smoothstep(0.5, 0.8, n1) * 0.7); // moss
+vec3 forest = mix(vec3(0.33, 0.26, 0.15), vec3(0.45, 0.36, 0.2), n3) * (0.8 + 0.3 * n2);
+forest = mix(forest, vec3(0.30, 0.40, 0.14), smoothstep(0.35, 0.75, n1) * 0.8); // moss
 vec3 mud = mix(vec3(0.36, 0.30, 0.21), vec3(0.42, 0.36, 0.25), n2);
 float l = life + (n1 - 0.5) * 0.28;
 float soilK = smoothstep(0.02, 0.22, l) * (1.0 - smoothstep(0.45, 0.75, l));

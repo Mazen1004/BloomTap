@@ -38,6 +38,8 @@ interface KindSpec {
   scale(pt: GridPoint, life: number, p: number, keep: number): number;
   /** Tilt (radians) for leaning rocks etc. */
   tilt?: number;
+  /** Share of items kept when drawn with the far model. */
+  farKeep: number;
 }
 
 const PLANT_VERT_HEAD = /* glsl */ `
@@ -156,6 +158,8 @@ class Kind {
       const d2 = (it.x - cx) ** 2 + (it.z - cz) ** 2;
       if (d2 > cull2) continue;
       const far = d2 > lod2 && this.farMeshes.length > 0;
+      // Thin out the far understory: fog and distance hide the gaps.
+      if (far && ((it.rot * 7.31) % 1) > this.spec.farKeep) continue;
       const list = far ? this.farMeshes : this.meshes;
       const cnt = far ? farCounts : counts;
       const v = it.variant % list.length;
@@ -208,6 +212,7 @@ export class Scatter implements System {
     this.specs = [
       {
         name: 'rocks',
+        farKeep: 1,
         spacing: 6.5,
         half: 88,
         seed: 11,
@@ -225,6 +230,7 @@ export class Scatter implements System {
       },
       {
         name: 'scrub',
+        farKeep: 1,
         spacing: 4,
         half: 88,
         seed: 12,
@@ -241,6 +247,7 @@ export class Scatter implements System {
       },
       {
         name: 'deadBush',
+        farKeep: 1,
         spacing: 10,
         half: 88,
         seed: 13,
@@ -257,6 +264,7 @@ export class Scatter implements System {
       },
       {
         name: 'ferns',
+        farKeep: 0.45,
         spacing: 1.9,
         half: 76,
         seed: 14,
@@ -277,6 +285,7 @@ export class Scatter implements System {
       },
       {
         name: 'shrubs',
+        farKeep: 0.7,
         spacing: 3.0,
         half: 80,
         seed: 15,

@@ -17,6 +17,8 @@ import { WELL, streamWaterAt } from '../terrain';
 import { Trees } from './trees';
 import { Water } from './water';
 import { Well } from './well';
+import { Canopy } from './canopy';
+import { Life } from './life';
 
 export type Mode = 'walk' | 'flying' | 'overview';
 
@@ -181,9 +183,17 @@ export class World {
     this.systems.push(this.fieldLayers, this.scatter, this.water, this.well);
     this.trees = new Trees(this.scene);
     this.trees.setTier(this.settings);
+    this.canopy = new Canopy(this.scene, this.sky.sun);
+    this.canopy.setTier(this.settings);
+    this.life = new Life(this.scene, this.settings);
+    this.systems.push(this.canopy, this.life);
+    this.onGrowStart = (tree) => this.life?.burstAt(tree, this.field.heightAt(tree.x, tree.z));
     await this.trees.build();
     this.systems.push(this.trees);
   }
+
+  private canopy: Canopy | null = null;
+  private life: Life | null = null;
 
   private water: Water | null = null;
   private well: Well | null = null;
@@ -230,7 +240,8 @@ export class World {
       const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.55, 0.92);
+      // High threshold: only the sun and glints bloom, so looking at the sky doesn't white out.
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.16, 0.25, 4.0);
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
     } else if (!s.bloom && this.composer) {
@@ -285,7 +296,8 @@ export class World {
   setState(count: number, goal: number, progress: number, animateNewest: boolean) {
     const s = this.state;
     if (s.count === count && s.goal === goal && s.p === progress) return;
-    const grew = animateNewest && s.count >= 0 && count === s.count + 1 && goal === s.goal;
+    // The newest tree grows in: after a session ends here, or on coming back to a finished one.
+    const grew = animateNewest && count >= 1 && (s.count < 0 || (count === s.count + 1 && goal === s.goal));
     this.state = { count, goal, p: progress };
     this.planted = [];
     for (let i = 0; i < count; i++) this.planted.push(treePlacement(i, goal));
@@ -358,6 +370,7 @@ export class World {
       geometries: i.memory.geometries,
       textures: i.memory.textures,
       tier: this.tier,
+      fog: '#' + this.sky.fog.color.getHexString(),
       fps: Math.round(this.fps),
       mode: this.mode,
       player: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) },

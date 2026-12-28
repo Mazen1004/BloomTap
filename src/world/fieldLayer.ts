@@ -105,7 +105,7 @@ $&
     vColor.rgb = uPalette[i];
   }
   // Shade the base of each tuft (self-occlusion).
-  vColor.rgb *= mix(0.45, 1.0, smoothstep(0.0, 0.6, position.y));
+  vColor.rgb *= mix(0.55, 1.0, smoothstep(0.0, 0.6, position.y));
 }
 `;
 

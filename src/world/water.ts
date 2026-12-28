@@ -51,7 +51,7 @@ const NORMAL = /* glsl */ `
 
 function waterMaterial(stream: boolean): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({
-    roughness: 0.06,
+    roughness: 0.12,
     metalness: 0,
     transparent: true,
     depthWrite: false,

@@ -306,8 +306,8 @@ function ezGeometry(spec: EzSpec, far: boolean, seed: number): { bark: THREE.Buf
     for (const k of Object.keys(sections)) sections[k] = Math.max(1, Math.ceil(sections[k] * 0.45));
     for (const k of Object.keys(segments)) segments[k] = Math.max(3, Math.ceil(segments[k] * 0.55));
     o.branch.levels = Math.min(o.branch.levels, 2);
-    o.leaves.count = Math.max(4, Math.round(o.leaves.count * 1.2));
-    o.leaves.size *= 1.9;
+    o.leaves.count = Math.max(3, Math.round(o.leaves.count * 0.6));
+    o.leaves.size *= 2.3;
     o.leaves.start = 0;
     o.leaves.billboard = 'double';
   }

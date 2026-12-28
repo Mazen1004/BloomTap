@@ -82,37 +82,43 @@ body {
 .panel {
   position: fixed;
   left: 50%;
-  bottom: max(24px, env(safe-area-inset-bottom));
+  bottom: max(20px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 6px;
+}
+
+/* Compact Plant pill with the Settings chip beside it. */
+.dock {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  width: min(360px, calc(100% - 32px));
 }
 
 .plant {
-  width: 132px;
-  height: 132px;
-  border-radius: 50%;
+  height: 56px;
+  min-width: 148px;
+  padding: 0 22px 0 16px;
+  border-radius: 28px;
   border: none;
   background: var(--green);
   color: #fff;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
+  gap: 10px;
   cursor: pointer;
   box-shadow: 0 6px 20px rgba(35, 96, 42, 0.35);
   transition: transform 0.12s ease, background 0.2s ease;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+  font: inherit;
 }
 
 .plant:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .plant:focus-visible {
@@ -126,23 +132,46 @@ body {
   cursor: default;
 }
 
+.sprout {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sprout path + path {
+  fill: currentColor;
+  fill-opacity: 0.25;
+}
+
+.plant-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
 #plant-main {
-  font-size: 24px;
+  font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 #plant-sub {
-  font-size: 13px;
+  font-size: 12px;
   opacity: 0.85;
 }
 
-.actions {
-  display: flex;
-  gap: 8px;
-  background: var(--card);
-  border-radius: 999px;
-  padding: 2px 6px;
+.dock .chip {
+  height: 40px;
+}
+
+.give-up {
+  color: #8a3b22;
 }
 
 .link {
@@ -352,6 +381,19 @@ dialog input {
     display: block;
   }
 
+  /* Plant control bottom-right, away from the stick. */
+  .panel {
+    left: auto;
+    right: max(16px, env(safe-area-inset-right));
+    transform: none;
+    align-items: flex-end;
+  }
+
+  .hint {
+    max-width: 190px;
+    text-align: right;
+  }
+
   .overview .joystick {
     display: none;
   }
@@ -367,8 +409,4 @@ dialog input {
     top: calc(max(16px, env(safe-area-inset-top)) + 140px);
   }
 
-  .hint {
-    max-width: 200px;
-    text-align: center;
-  }
 }

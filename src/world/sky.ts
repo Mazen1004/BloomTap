@@ -5,7 +5,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { fogDensity, lerp, smoothstep } from '../ecology';
 
 /** Direction toward the sun: low and warm, ahead-left of the start view. */
-export const SUN_DIR = new THREE.Vector3(0.8, 0.42, -0.42).normalize();
+export const SUN_DIR = new THREE.Vector3(0.6, 0.4, -0.78).normalize();
 
 interface Look {
   turbidity: number;
@@ -21,6 +21,7 @@ interface Look {
   /** Haze colour pulled toward this tint (linear), and by how much. */
   hazeTint: THREE.Color;
   hazeMix: number;
+  hazeDim: number;
   skyCap: number;
 }
 
@@ -28,8 +29,8 @@ interface Look {
 const DESERT: Look = {
   turbidity: 9,
   rayleigh: 1.1,
-  mie: 0.012,
-  mieG: 0.8,
+  mie: 0.007,
+  mieG: 0.78,
   clouds: 0.12,
   sunColor: new THREE.Color(1.0, 0.86, 0.68),
   sunIntensity: 3.1,
@@ -38,6 +39,7 @@ const DESERT: Look = {
   hemiIntensity: 1.05,
   hazeTint: new THREE.Color(0.95, 0.78, 0.6),
   hazeMix: 0.35,
+  hazeDim: 1,
   skyCap: 0.9,
 };
 const OASIS: Look = {
@@ -53,21 +55,23 @@ const OASIS: Look = {
   hemiIntensity: 0.85,
   hazeTint: new THREE.Color(0.72, 0.82, 0.92),
   hazeMix: 0.2,
+  hazeDim: 1,
   skyCap: 0.75,
 };
 const JUNGLE: Look = {
   turbidity: 5.5,
   rayleigh: 1.9,
-  mie: 0.009,
+  mie: 0.0045,
   mieG: 0.9,
   clouds: 0.42,
   sunColor: new THREE.Color(1.0, 0.8, 0.55),
   sunIntensity: 3.4,
   hemiSky: new THREE.Color(0.5, 0.66, 0.66),
   hemiGround: new THREE.Color(0.18, 0.24, 0.12),
-  hemiIntensity: 0.5,
-  hazeTint: new THREE.Color(0.42, 0.62, 0.62),
-  hazeMix: 0.6,
+  hemiIntensity: 0.62,
+  hazeTint: new THREE.Color(0.36, 0.6, 0.58),
+  hazeMix: 0.75,
+  hazeDim: 0.62,
   skyCap: 0.55,
 };
 
@@ -86,6 +90,7 @@ function mixLook(a: Look, b: Look, t: number): Look {
     hemiIntensity: lerp(a.hemiIntensity, b.hemiIntensity, t),
     hazeTint: c(a.hazeTint, b.hazeTint),
     hazeMix: lerp(a.hazeMix, b.hazeMix, t),
+    hazeDim: lerp(a.hazeDim, b.hazeDim, t),
     skyCap: lerp(a.skyCap, b.skyCap, t),
   };
 }
@@ -135,7 +140,7 @@ export class SkySystem {
       .replace(
         'gl_FragColor = vec4( texColor, 1.0 );',
         // Blend into the fog colour near (and below) the horizon: no seam with the land.
-        'float bt_h = 1.0 - smoothstep( -0.02, 0.22, direction.y );\n\t\t\ttexColor = mix( texColor, uFogColor, bt_h * bt_h * uFogMix );\n\t\t\tgl_FragColor = vec4( texColor, 1.0 );',
+        'float bt_h = 1.0 - smoothstep( -0.02, 0.22, direction.y );\n\t\t\ttexColor = mix( texColor, uFogColor, bt_h * bt_h * uFogMix );\n\t\t\t// The sun disc is very bright; keep it inside half-float range (bloom).\n\t\t\ttexColor = clamp( texColor, 0.0, 9.0 );\n\t\t\tgl_FragColor = vec4( texColor, 1.0 );',
       );
     mat.needsUpdate = true;
     scene.add(this.sky);
@@ -189,7 +194,8 @@ export class SkySystem {
     const horizon = this.readHorizon() ?? new THREE.Color(0.5, 0.55, 0.6);
     const lum = horizon.r * 0.3 + horizon.g * 0.55 + horizon.b * 0.15;
     const tint = look.hazeTint.clone().multiplyScalar(lum / (look.hazeTint.r * 0.3 + look.hazeTint.g * 0.55 + look.hazeTint.b * 0.15));
-    const fogColor = horizon.lerp(tint, look.hazeMix);
+    // Haze a little darker than the bright horizon, so distant trunks fade into it.
+    const fogColor = horizon.lerp(tint, look.hazeMix).multiplyScalar(look.hazeDim);
     this.fog.color.copy(fogColor);
     u.uFogColor.value.copy(fogColor);
     this.baseDensity = fogDensity(p);

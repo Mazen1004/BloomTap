@@ -86,7 +86,8 @@ vec4 sampleField(vec2 xz) {
   vec4 f = texture2D(uField, uv);
   vec4 g = texture2D(uField2, uv);
   float life = mix(f.b, f.g, growMix(xz));
-  return vec4(f.r, life, f.a, g.r);
+  // z: plantable (not in or at the edge of water)
+  return vec4(f.r, life, min(f.a, 1.0 - g.g), g.r);
 }
 // Gusts of wind rolling over the land, 0..1.
 float windGust(vec2 xz) {
