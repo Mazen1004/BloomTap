@@ -1,0 +1,10 @@
+{
+  "name": "BloomTap",
+  "short_name": "BloomTap",
+  "description": "One tap to plant a focus tree. Watch your month turn from desert to jungle.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f1c690",
+  "theme_color": "#2f7d32",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

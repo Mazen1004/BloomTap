@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#2f7d32" />
+    <meta name="description" content="One tap to plant a focus tree. Watch your month turn from desert to jungle." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>BloomTap</title>
+  </head>
+  <body>
+    <canvas id="world" aria-label="Your month's landscape in first person. Click or drag to look around; walk with W A S D or the arrow keys."></canvas>
+    <div id="joystick" class="joystick" aria-hidden="true"><div class="knob"></div></div>
+    <button id="overview" class="chip overview-btn" type="button" aria-pressed="false">Overview</button>
+    <p id="look-hint" class="look-hint" aria-live="polite"></p>
+
+    <header class="hud">
+      <div class="brand">BloomTap</div>
+      <div class="month">
+        <span id="stage">Desert</span>
+        <span id="count">0 / 60 trees</span>
+      </div>
+      <div class="bar" role="progressbar" aria-label="Monthly goal" aria-valuemin="0" aria-valuemax="100">
+        <div id="bar-fill"></div>
+      </div>
+    </header>
+
+    <section class="panel">
+      <button id="plant" class="plant" type="button">
+        <span id="plant-main">Plant</span>
+        <span id="plant-sub">25 min</span>
+      </button>
+      <div class="actions">
+        <button id="give-up" class="link" type="button" hidden>Give up</button>
+        <button id="settings" class="link" type="button">Settings</button>
+      </div>
+      <p class="hint" id="hint">Tap to plant. Hold for settings.</p>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="settings-dialog">
+      <form method="dialog" id="settings-form">
+        <h2>Settings</h2>
+        <label>
+          Focus length (minutes)
+          <input name="duration" type="number" min="1" max="240" step="1" required />
+        </label>
+        <label>
+          Monthly goal (trees)
+          <input name="goal" type="number" min="1" max="2000" step="1" required />
+        </label>
+        <div class="dialog-actions">
+          <button type="button" id="export" class="link">Export my data</button>
+          <span class="spacer"></span>
+          <button value="cancel" class="link" formnovalidate>Cancel</button>
+          <button value="save" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
