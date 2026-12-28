@@ -135,7 +135,7 @@ export class SkySystem {
       .replace(
         'vec3 texColor = ( Lin + L0 ) * 0.04 + sundiscColor',
         // Cap the sky's brightness (not the sun disc) so the low sun doesn't white it out.
-        'vec3 bt_sky = ( Lin + L0 ) * 0.04; float bt_m = max( 1e-4, max( bt_sky.r, max( bt_sky.g, bt_sky.b ) ) );\n\t\t\tif ( bt_m > uSkyCap ) bt_sky *= ( uSkyCap + ( bt_m - uSkyCap ) * 0.2 ) / bt_m;\n\t\t\tfloat bt_c = max( dot( direction, vSunDirection ), 0.0 );\n\t\t\tbt_sky += uSunGlow * ( pow( bt_c, 1200.0 ) * 1.2 + pow( bt_c, uGlowTight ) * 0.10 );\n\t\t\tvec3 texColor = bt_sky + sundiscColor',
+        'vec3 bt_sky = ( Lin + L0 ) * 0.04; float bt_m = max( 1e-4, max( bt_sky.r, max( bt_sky.g, bt_sky.b ) ) );\n\t\t\tif ( bt_m > uSkyCap ) { float bt_x = bt_m - uSkyCap; bt_sky *= ( uSkyCap + bt_x / ( 1.0 + bt_x / 0.5 ) ) / bt_m; }\n\t\t\tfloat bt_c = max( dot( direction, vSunDirection ), 0.0 );\n\t\t\tbt_sky += uSunGlow * ( pow( bt_c, 1500.0 ) * 1.5 + pow( bt_c, uGlowTight ) * 0.22 + pow( bt_c, 6.0 ) * 0.05 );\n\t\t\tvec3 texColor = bt_sky + sundiscColor',
       )
       .replace(
         'gl_FragColor = vec4( texColor, 1.0 );',
@@ -184,7 +184,7 @@ export class SkySystem {
     u.uSkyCap.value = look.skyCap;
     u.uSunGlow.value.copy(look.sunColor).multiplyScalar(look.skyCap);
     // Tighter glow in the clear, damp air of the jungle.
-    u.uGlowTight.value = 25 + 60 * smoothstep(0.3, 1, p);
+    u.uGlowTight.value = 60 + 120 * smoothstep(0.3, 1, p);
     this.sun.color.copy(look.sunColor);
     this.sun.intensity = look.sunIntensity;
     this.hemi.color.copy(look.hemiSky);

@@ -29,34 +29,34 @@ export type Layer =
   | 'butterflies'
   | 'pollen';
 
-// [progress where it starts, progress where it is full, amount at p=0, full amount]
-const CURVES: Record<Layer, [number, number, number, number]> = {
-  scrub: [0.0, 0.6, 1, 0.12],
-  rocks: [0.0, 0.8, 1, 0.4],
-  grass: [0.0, 0.55, 0, 1],
-  flowers: [0.08, 0.6, 0, 1],
-  weeds: [0.04, 0.5, 0, 1],
-  ferns: [0.35, 0.95, 0, 1],
-  bushes: [0.25, 0.9, 0, 1],
-  butterflies: [0.12, 0.6, 0, 1],
-  pollen: [0.05, 0.7, 0, 1],
+// [progress where it starts, progress where it is full, amount at p=0, full amount, least amount once started]
+const CURVES: Record<Layer, [number, number, number, number, number]> = {
+  scrub: [0.0, 0.6, 1, 0.12, 0],
+  rocks: [0.0, 0.8, 1, 0.4, 0],
+  grass: [0.0, 0.55, 0, 1, 0.4],
+  flowers: [0.08, 0.6, 0, 1, 0.12],
+  weeds: [0.04, 0.5, 0, 1, 0.15],
+  ferns: [0.35, 0.95, 0, 1, 0.08],
+  bushes: [0.25, 0.9, 0, 1, 0.08],
+  butterflies: [0.12, 0.6, 0, 1, 0.2],
+  pollen: [0.05, 0.7, 0, 1, 0.15],
 };
 
 /** How much of a layer there is at progress `p`, 0..1. Living layers are 0 in the desert. */
 export function layerAmount(layer: Layer, p: number): number {
-  const [start, full, from, to] = CURVES[layer];
+  const [start, full, from, to, least] = CURVES[layer];
   if (p <= 0) return from;
   if (from === 0 && p < start) return 0;
   // Living layers show a little as soon as they start, then fill in.
   const t = smoothstep(start, full, p);
   const v = lerp(from, to, t);
-  return from === 0 ? Math.max(v, 0.08) : v;
+  return from === 0 ? Math.max(v, least) : v;
 }
 
 /** Height of the tallest grass in metres: ankle-high at first, past the knee in the jungle. */
 export function grassHeight(p: number): number {
   if (p <= 0) return 0;
-  return 0.22 + 0.68 * smoothstep(0.02, 0.95, p);
+  return 0.3 + 0.6 * smoothstep(0.02, 0.95, p);
 }
 
 /** Exponential fog density: dusty desert, clear oasis, misty jungle. */

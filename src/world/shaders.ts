@@ -89,6 +89,13 @@ vec4 sampleField(vec2 xz) {
   // z: plantable (not in or at the edge of water)
   return vec4(f.r, life, min(f.a, 1.0 - g.g), g.r);
 }
+// Young meadow: grass grows in clumps with bare soil between, filling in as the month goes on.
+float meadowPatch(vec2 xz, float life) {
+  float young = 1.0 - smoothstep(0.12, 0.65, uProgress);
+  float clump = bt_noise(xz * 0.21);
+  float patchK = smoothstep(0.42, 0.6, clump * 0.8 + life * 0.35 - 0.05 + bt_noise(xz * 0.9) * 0.12);
+  return mix(1.0, patchK, young);
+}
 // Gusts of wind rolling over the land, 0..1.
 float windGust(vec2 xz) {
   vec2 q = xz * 0.035 - uWindDir * uTime * 0.55;

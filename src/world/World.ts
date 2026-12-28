@@ -181,7 +181,7 @@ export class World {
     this.water.setEnv(this.sky.env);
     this.well = new Well(this.scene);
     this.systems.push(this.fieldLayers, this.scatter, this.water, this.well);
-    this.trees = new Trees(this.scene);
+    this.trees = new Trees(this.scene, this.settings.antialias);
     this.trees.setTier(this.settings);
     this.canopy = new Canopy(this.scene, this.sky.sun);
     this.canopy.setTier(this.settings);

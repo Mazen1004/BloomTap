@@ -179,14 +179,16 @@ float rip = sin(ripPhase);
 vec3 sand = mix(vec3(0.86, 0.68, 0.45), vec3(0.93, 0.79, 0.56), n1);
 sand *= 0.95 + 0.05 * rip * ripFade + 0.05 * (n3 - 0.5) + 0.06 * (bt_noise(xz * 0.05) - 0.5);
 // Dry soil: pale, a little olive, so the edge of the meadow doesn't read as a brown ring.
-vec3 soil = mix(vec3(0.66, 0.56, 0.40), vec3(0.58, 0.52, 0.36), n2) * (0.92 + 0.1 * n3);
+vec3 soil = mix(vec3(0.72, 0.62, 0.45), vec3(0.62, 0.57, 0.40), n2) * (0.92 + 0.1 * n3);
 vec3 grassC = mix(vec3(0.30, 0.40, 0.12), vec3(0.42, 0.50, 0.16), n1) * (0.85 + 0.25 * n2);
 vec3 forest = mix(vec3(0.33, 0.26, 0.15), vec3(0.45, 0.36, 0.2), n3) * (0.8 + 0.3 * n2);
 forest = mix(forest, vec3(0.30, 0.40, 0.14), smoothstep(0.35, 0.75, n1) * 0.8); // moss
 vec3 mud = mix(vec3(0.36, 0.30, 0.21), vec3(0.42, 0.36, 0.25), n2);
 float l = life + (n1 - 0.5) * 0.28;
-float soilK = smoothstep(0.02, 0.22, l) * (1.0 - smoothstep(0.45, 0.75, l));
+float soilK = smoothstep(0.02, 0.22, l);
 float grassK = smoothstep(0.24, 0.55, l + (n2 - 0.5) * 0.25);
+// Young meadow: green only under the grass clumps, dry soil between them.
+grassK *= meadowPatch(xz, life);
 float forestK = smoothstep(0.62, 0.92, l) * smoothstep(0.35, 0.85, uProgress);
 vec3 col = sand;
 col = mix(col, soil, soilK * 0.85);

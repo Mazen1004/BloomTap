@@ -67,7 +67,14 @@ vec3 transformed = vec3(position);
 const LEAF_MAP = /* glsl */ `
 $&
 #ifdef USE_MAP
-diffuseColor.rgb /= max(sampledDiffuseColor.a, 0.05);
+// Un-premultiply, but not on the faint fringe (it would amplify noise into speckles).
+diffuseColor.rgb = min(diffuseColor.rgb / max(sampledDiffuseColor.a, 0.6), vec3(1.0));
+// The images' cut-out edges carry a white halo: pull anything brighter than leaf back to leaf.
+{
+  float bt_lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+  float bt_leaf = 0.16 * dot(diffuse, vec3(0.3, 0.59, 0.11));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * 0.16, smoothstep(bt_leaf * 1.3, bt_leaf * 2.2, bt_lum));
+}
 {
   vec2 bt_d = fwidth(vMapUv) * 1024.0;
   float bt_lod = max(0.0, log2(max(bt_d.x, bt_d.y)));
@@ -85,7 +92,13 @@ function swayed<T extends THREE.Material>(m: T, key: string, sway: number, trans
       fragmentHead: translucencyHead(transl),
       fragment: [
         ...(transl > 0 ? ([['lights_fragment_begin', '$&\n' + TRANSLUCENCY_GLSL]] as [string, string][]) : []),
-        ...(leafCard ? ([['map_fragment', LEAF_MAP]] as [string, string][]) : []),
+        ...(leafCard
+          ? ([
+              ['map_fragment', LEAF_MAP],
+              // Light scattered through the crown keeps shaded leaves from going black.
+              ['lights_fragment_end', '$&\nreflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.07, 0.09, 0.06);'],
+            ] as [string, string][])
+          : []),
       ],
       uniforms: { uSwayAmt: { value: sway } },
     },
@@ -401,7 +414,10 @@ export class Trees implements System {
   private nextSpot: TreePlacement | null = null;
   private heightAt: (x: number, z: number) => number = () => 0;
 
-  constructor(scene: THREE.Scene) {
+  constructor(
+    scene: THREE.Scene,
+    private msaa: boolean,
+  ) {
     scene.add(this.group, this.sapling);
   }
 
@@ -437,7 +453,7 @@ export class Trees implements System {
             map: leafTex,
             color: spec.tint,
             alphaTest: 0.5,
-            alphaToCoverage: true,
+            alphaToCoverage: this.msaa,
             side: THREE.DoubleSide,
           }),
           'bt-leaf',

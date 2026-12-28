@@ -51,8 +51,8 @@ float bt_scale = 0.0;
 float bt_dry = 0.0;
 if (uKind < 0.5) {
   // Grass: patchy tufts with bare soil between while young, a meadow when lush.
-  float cover = smoothstep(0.12, 0.75, bt_life + (bt_clump - 0.5) * 0.55) * uAmount;
-  bt_scale = step(bt_r1, cover * 1.05) * uHeight * (0.35 + 0.65 * fract(bt_r2 * 7.31)) * (0.45 + 0.55 * smoothstep(0.2, 0.9, bt_life + bt_clump * 0.2));
+  float cover = smoothstep(0.12, 0.75, bt_life + (bt_clump - 0.5) * 0.55) * uAmount * meadowPatch(bt_base, bt_life);
+  bt_scale = step(bt_r1, cover * 1.05) * uHeight * (0.4 + 0.6 * fract(bt_r2 * 7.31)) * (0.6 + 0.4 * smoothstep(0.2, 0.9, bt_life + bt_clump * 0.2));
   bt_dry = 1.0 - smoothstep(0.15, 0.6, bt_life);
 } else if (uKind < 1.5) {
   float cover = smoothstep(0.3, 0.8, bt_life) * smoothstep(0.35, 0.75, bt_clump) * uAmount;
