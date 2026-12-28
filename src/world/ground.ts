@@ -13,6 +13,8 @@ export class Field {
   readonly res: number;
   readonly heights: Float32Array;
   readonly life: Float32Array;
+  /** Life just before the newest tree (same as `life` when nothing is growing). */
+  readonly prevLife: Float32Array;
   readonly water: Uint8Array;
   readonly tex: THREE.DataTexture;
   readonly tex2: THREE.DataTexture;
@@ -24,6 +26,7 @@ export class Field {
     const n = this.res * this.res;
     this.heights = new Float32Array(n);
     this.life = new Float32Array(n);
+    this.prevLife = new Float32Array(n);
     this.water = new Uint8Array(n);
     this.half16 = new Uint16Array(n * 4);
     this.bytes = new Uint8Array(n * 4);
@@ -65,7 +68,7 @@ export class Field {
         const near = nearby(buckets, x, z);
         let life = lifeAt(x, z, p, near);
         let prevLife = prevBuckets === buckets && prevP === p ? life : lifeAt(x, z, prevP, nearby(prevBuckets, x, z));
-        const wet = g.water ? 1 : smoothstep(3.2, 0, g.shore);
+        const wet = g.water ? 1 : smoothstep(1.6, 0, g.shore);
         // Water and the well's stones grow nothing.
         const dw = Math.hypot(x - WELL.x, z - WELL.z);
         const plantable = g.water ? 0 : smoothstep(WELL.radius + 0.1, WELL.radius + 0.6, dw);
@@ -75,6 +78,7 @@ export class Field {
         }
         this.heights[k] = g.height;
         this.life[k] = life;
+        this.prevLife[k] = prevLife;
         this.water[k] = g.water;
         this.half16[k * 4] = toH(g.height);
         this.half16[k * 4 + 1] = toH(life);
@@ -111,9 +115,17 @@ export class Field {
     return this.lookup(this.heights, x, z);
   }
 
-  lifeAt(x: number, z: number): number {
+  lifeAt(x: number, z: number, prev = false): number {
     if (Math.abs(x) >= FIELD_HALF || Math.abs(z) >= FIELD_HALF) return 0;
-    return this.lookup(this.life, x, z);
+    return this.lookup(prev ? this.prevLife : this.life, x, z);
+  }
+
+  /** True if (x, z) is under the pool or the stream. */
+  isWater(x: number, z: number): boolean {
+    if (Math.abs(x) >= FIELD_HALF || Math.abs(z) >= FIELD_HALF) return false;
+    const i = Math.round((x + FIELD_HALF) / this.step);
+    const j = Math.round((z + FIELD_HALF) / this.step);
+    return this.water[j * this.res + i] === 1;
   }
 }
 
@@ -171,7 +183,7 @@ vec3 soil = mix(vec3(0.66, 0.56, 0.40), vec3(0.58, 0.52, 0.36), n2) * (0.92 + 0.
 vec3 grassC = mix(vec3(0.30, 0.40, 0.12), vec3(0.42, 0.50, 0.16), n1) * (0.85 + 0.25 * n2);
 vec3 forest = mix(vec3(0.30, 0.23, 0.13), vec3(0.42, 0.33, 0.18), n3) * (0.8 + 0.3 * n2);
 forest = mix(forest, vec3(0.28, 0.36, 0.13), smoothstep(0.5, 0.8, n1) * 0.7); // moss
-vec3 mud = mix(vec3(0.24, 0.19, 0.13), vec3(0.30, 0.25, 0.17), n2);
+vec3 mud = mix(vec3(0.36, 0.30, 0.21), vec3(0.42, 0.36, 0.25), n2);
 float l = life + (n1 - 0.5) * 0.28;
 float soilK = smoothstep(0.02, 0.22, l) * (1.0 - smoothstep(0.45, 0.75, l));
 float grassK = smoothstep(0.24, 0.55, l + (n2 - 0.5) * 0.25);

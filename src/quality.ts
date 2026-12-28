@@ -72,7 +72,7 @@ const TIERS: Record<Tier, TierSettings> = {
     shadows: true,
     shadowMapSize: 4096,
     groundSegments: 240,
-    grassNear: { spacing: 0.26, size: 50 },
+    grassNear: { spacing: 0.28, size: 50 },
     grassFar: { spacing: 0.9, size: 130 },
     flowerSpacing: 0.85,
     weedSpacing: 1.1,

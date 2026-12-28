@@ -4,13 +4,19 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { greenRadius, POOL_LEVEL, treePlacement, waterRadius, type TreePlacement } from '../logic';
+import { greenRadius, nearestOnStream, POOL_LEVEL, treePlacement, waterRadius, type TreePlacement } from '../logic';
 import { FrameMonitor, pickTier, stepDown, tierSettings, type Tier, type TierSettings } from '../quality';
 import { smoothstep } from '../ecology';
 import { Controls, EYE_HEIGHT, type Obstacle } from './controls';
 import { Field, Ground } from './ground';
 import { shared } from './shaders';
 import { SkySystem } from './sky';
+import { FieldLayers } from './fieldLayer';
+import { Scatter } from './scatter';
+import { WELL, streamWaterAt } from '../terrain';
+import { Trees } from './trees';
+import { Water } from './water';
+import { Well } from './well';
 
 export type Mode = 'walk' | 'flying' | 'overview';
 
@@ -35,6 +41,10 @@ export interface StateContext {
   goal: number;
   trees: TreePlacement[];
   field: Field;
+  /** Progress just before the newest tree, when it is growing (else = p). */
+  prevP: number;
+  /** True while the newest tree's life spreads out. */
+  growing: boolean;
 }
 
 export interface FrameContext {
@@ -75,8 +85,7 @@ export class World {
   private mode: Mode = 'walk';
   private flight = { t: 0, from: new THREE.Vector3(), fromQ: new THREE.Quaternion(), dir: 1 as 1 | -1, angle: 0.9 };
   private state = { count: -1, goal: -1, p: -1 };
-  private trees: TreePlacement[] = [];
-  private obstacles: Obstacle[] = [];
+  private planted: TreePlacement[] = [];
   private resolveReady!: () => void;
   private isReady = false;
 
@@ -107,7 +116,7 @@ export class World {
     this.controls = new Controls(canvas, opts.joystick, {
       ground: (x, z) => this.field.heightAt(x, z),
       waterDepth: (x, z) => this.waterDepth(x, z),
-      obstacles: () => this.obstacles,
+      obstacles: (x, z) => this.nearObstacles(x, z),
     });
     this.applyTier();
     this.startCamera(opts.cam);
@@ -152,6 +161,7 @@ export class World {
       this.state.count = -1;
       this.setState(count, goal, p, false);
     }
+    this.trees?.setSapling(this.saplingGrowth);
     this.isReady = true;
     // Let the GPU compile shaders with a first frame before saying we're ready.
     this.renderFrame(0);
@@ -163,7 +173,50 @@ export class World {
   private pendingGrow: (() => void) | null = null;
 
   private async buildSystems() {
-    // Filled in as the world's parts are added.
+    this.fieldLayers = new FieldLayers(this.scene, this.settings);
+    this.scatter = new Scatter(this.scene, this.settings);
+    this.water = new Water(this.scene);
+    this.water.setEnv(this.sky.env);
+    this.well = new Well(this.scene);
+    this.systems.push(this.fieldLayers, this.scatter, this.water, this.well);
+    this.trees = new Trees(this.scene);
+    this.trees.setTier(this.settings);
+    await this.trees.build();
+    this.systems.push(this.trees);
+  }
+
+  private water: Water | null = null;
+  private well: Well | null = null;
+  private trees: Trees | null = null;
+
+  private fieldLayers: FieldLayers | null = null;
+  private scatter: Scatter | null = null;
+
+  /** Rebuild the list of things the player can't walk through. */
+  private collectObstacles() {
+    const list: Obstacle[] = [{ x: WELL.x, z: WELL.z, r: WELL.radius }];
+    if (this.trees) list.push(...this.trees.obstacles());
+    if (this.scatter) list.push(...this.scatter.obstacles);
+    this.obstacleGrid.clear();
+    for (const o of list) {
+      const key = this.cellKey(o.x, o.z);
+      let cell = this.obstacleGrid.get(key);
+      if (!cell) this.obstacleGrid.set(key, (cell = []));
+      cell.push(o);
+    }
+  }
+
+  private obstacleGrid = new Map<number, Obstacle[]>();
+  private cellKey(x: number, z: number): number {
+    return Math.floor(x / 4) * 1000 + Math.floor(z / 4);
+  }
+
+  private nearObstacles(x: number, z: number): Obstacle[] {
+    const out: Obstacle[] = [];
+    const cx = Math.floor(x / 4);
+    const cz = Math.floor(z / 4);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(this.obstacleGrid.get((cx + i) * 1000 + cz + j) ?? []));
+    return out;
   }
 
   private applyTier() {
@@ -173,7 +226,9 @@ export class World {
     this.sky.configureShadows(s.shadows, s.shadowMapSize, s.tier === 'high' ? 42 : 34);
     for (const sys of this.systems) sys.setTier?.(s);
     if (s.bloom && !this.composer) {
-      this.composer = new EffectComposer(this.renderer);
+      // Multisampled, so leaves stay smooth with bloom on.
+      const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.55, 0.92);
       this.composer.addPass(this.bloom);
@@ -218,7 +273,11 @@ export class World {
     return this.streamDepth(x, z, h);
   }
 
-  private streamDepth: (x: number, z: number, h: number) => number = () => 0;
+  private streamDepth(x: number, z: number, h: number): number {
+    if (!this.field.isWater(x, z)) return 0;
+    const near = nearestOnStream(x, z);
+    return Math.max(0, streamWaterAt(near.s, this.state.p) - h);
+  }
 
   // ---------------------------------------------------------------------------
   // Public API used by main.ts
@@ -228,26 +287,28 @@ export class World {
     if (s.count === count && s.goal === goal && s.p === progress) return;
     const grew = animateNewest && s.count >= 0 && count === s.count + 1 && goal === s.goal;
     this.state = { count, goal, p: progress };
-    this.trees = [];
-    for (let i = 0; i < count; i++) this.trees.push(treePlacement(i, goal));
+    this.planted = [];
+    for (let i = 0; i < count; i++) this.planted.push(treePlacement(i, goal));
     const prevP = grew ? Math.max(0, (count - 1) / goal) : progress;
-    const prevTrees = grew ? this.trees.slice(0, -1) : this.trees;
-    this.field.bake(progress, this.trees, Math.min(prevP, progress), prevTrees);
+    const prevTrees = grew ? this.planted.slice(0, -1) : this.planted;
+    this.field.bake(progress, this.planted, Math.min(prevP, progress), prevTrees);
     shared.uProgress.value = progress;
     shared.uGreenR.value = greenRadius(progress);
     shared.uWaterR.value = waterRadius(progress);
     shared.uPoolLevel.value = POOL_LEVEL;
     this.ground.update(progress);
     this.sky.setProgress(progress);
-    const ctx: StateContext = { p: progress, count, goal, trees: this.trees, field: this.field };
+    this.water?.setEnv(this.sky.env);
+    const ctx: StateContext = { p: progress, count, goal, trees: this.planted, field: this.field, prevP: Math.min(prevP, progress), growing: grew };
     for (const sys of this.systems) sys.setState?.(ctx);
+    this.collectObstacles();
     if (this.pendingCam) {
       const [x, z, yaw, pitch] = this.pendingCam;
       this.pendingCam = null;
       this.controls.set(x, z, yaw, pitch);
     }
     if (grew) {
-      const start = () => this.startGrow(this.trees[count - 1]);
+      const start = () => this.startGrow(this.planted[count - 1]);
       if (this.isReady) start();
       else this.pendingGrow = start;
     } else {
@@ -256,9 +317,12 @@ export class World {
     this.kick();
   }
 
-  setSapling(_growth: number | null) {
-    // Replaced once trees exist.
+  setSapling(growth: number | null) {
+    this.saplingGrowth = growth;
+    this.trees?.setSapling(growth);
   }
+
+  private saplingGrowth: number | null = null;
 
   setPaused(paused: boolean) {
     this.paused = paused;

@@ -103,6 +103,10 @@ export class SkySystem {
   /** Fog density before the overview thins it. */
   baseDensity = 0.006;
   private uniforms: Record<string, THREE.IUniform>;
+  private pmrem: THREE.PMREMGenerator;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  /** Sky reflection map for water. */
+  env: THREE.Texture | null = null;
   private shadowHalf = 40;
 
   constructor(
@@ -117,14 +121,16 @@ export class SkySystem {
     this.uniforms.uFogColor = { value: new THREE.Color() };
     this.uniforms.uFogMix = { value: 1 };
     this.uniforms.uSkyCap = { value: 0.8 };
+    this.uniforms.uSunGlow = { value: new THREE.Color(1, 0.85, 0.6) };
+    this.uniforms.uGlowTight = { value: 40 };
     this.uniforms.cloudScale.value = 0.00022;
     this.uniforms.cloudElevation.value = 0.55;
     mat.fragmentShader = mat.fragmentShader
-      .replace('uniform float time;', 'uniform float time;\nuniform vec3 uFogColor;\nuniform float uFogMix;\nuniform float uSkyCap;')
+      .replace('uniform float time;', 'uniform float time;\nuniform vec3 uFogColor;\nuniform float uFogMix;\nuniform float uSkyCap;\nuniform vec3 uSunGlow;\nuniform float uGlowTight;')
       .replace(
         'vec3 texColor = ( Lin + L0 ) * 0.04 + sundiscColor',
         // Cap the sky's brightness (not the sun disc) so the low sun doesn't white it out.
-        'vec3 bt_sky = ( Lin + L0 ) * 0.04; bt_sky *= min( 1.0, uSkyCap / max( 1e-4, max( bt_sky.r, max( bt_sky.g, bt_sky.b ) ) ) );\n\t\t\tvec3 texColor = bt_sky + sundiscColor',
+        'vec3 bt_sky = ( Lin + L0 ) * 0.04; float bt_m = max( 1e-4, max( bt_sky.r, max( bt_sky.g, bt_sky.b ) ) );\n\t\t\tif ( bt_m > uSkyCap ) bt_sky *= ( uSkyCap + ( bt_m - uSkyCap ) * 0.2 ) / bt_m;\n\t\t\tfloat bt_c = max( dot( direction, vSunDirection ), 0.0 );\n\t\t\tbt_sky += uSunGlow * ( pow( bt_c, 1200.0 ) * 1.2 + pow( bt_c, uGlowTight ) * 0.10 );\n\t\t\tvec3 texColor = bt_sky + sundiscColor',
       )
       .replace(
         'gl_FragColor = vec4( texColor, 1.0 );',
@@ -134,6 +140,7 @@ export class SkySystem {
     mat.needsUpdate = true;
     scene.add(this.sky);
 
+    this.pmrem = new THREE.PMREMGenerator(renderer);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
@@ -170,6 +177,9 @@ export class SkySystem {
     u.cloudCoverage.value = look.clouds;
     u.cloudDensity.value = 0.45;
     u.uSkyCap.value = look.skyCap;
+    u.uSunGlow.value.copy(look.sunColor).multiplyScalar(look.skyCap);
+    // Tighter glow in the clear, damp air of the jungle.
+    u.uGlowTight.value = 25 + 60 * smoothstep(0.3, 1, p);
     this.sun.color.copy(look.sunColor);
     this.sun.intensity = look.sunIntensity;
     this.hemi.color.copy(look.hemiSky);
@@ -184,6 +194,24 @@ export class SkySystem {
     u.uFogColor.value.copy(fogColor);
     this.baseDensity = fogDensity(p);
     this.fog.density = this.baseDensity;
+    this.makeEnv();
+  }
+
+  private makeEnv() {
+    const temp = new THREE.Scene();
+    const parent = this.sky.parent;
+    this.sky.position.set(0, 0, 0);
+    temp.add(this.sky);
+    try {
+      const rt = this.pmrem.fromScene(temp, 0, 0.1, 10000);
+      this.envRT?.dispose();
+      this.envRT = rt;
+      this.env = rt.texture;
+    } catch {
+      // Keep the previous map.
+    } finally {
+      parent?.add(this.sky);
+    }
   }
 
   /** Average linear colour of the sky a few degrees above the horizon, away from the sun. */
