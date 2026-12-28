@@ -126,8 +126,9 @@ export function flower(seed: number): THREE.BufferGeometry {
   const ring: number[] = [];
   for (let k = 0; k < petals * 2; k++) {
     const a = (k / (petals * 2)) * Math.PI * 2;
-    const r = k % 2 === 0 ? 0.09 : 0.035;
-    ring.push(b.vert(top.clone().add(v3(Math.cos(a) * r, (k % 2 === 0 ? 0.015 : 0), Math.sin(a) * r)), v3(0, 1, 0), white, 1));
+    const r = k % 2 === 0 ? 0.075 : 0.03;
+    // Petals cup upward so the head reads as a flower from the side, not a flat star.
+    ring.push(b.vert(top.clone().add(v3(Math.cos(a) * r, k % 2 === 0 ? 0.045 : 0.012, Math.sin(a) * r)), v3(Math.cos(a) * 0.3, 1, Math.sin(a) * 0.3).normalize(), white, 1));
   }
   for (let k = 0; k < ring.length; k++) b.tri(centre, ring[(k + 1) % ring.length], ring[k]);
   return b.build(true);

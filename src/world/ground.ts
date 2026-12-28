@@ -189,6 +189,9 @@ float soilK = smoothstep(0.02, 0.22, l);
 float grassK = smoothstep(0.24, 0.55, l + (n2 - 0.5) * 0.25);
 // Young meadow: green only under the grass clumps, dry soil between them.
 grassK *= meadowPatch(xz, life);
+// Young grass is patchy in colour too: fresh green, olive and straw.
+float bt_young = 1.0 - smoothstep(0.12, 0.65, uProgress);
+grassC = mix(grassC, vec3(0.56, 0.54, 0.30) * (0.9 + 0.2 * n3), bt_young * smoothstep(0.35, 0.8, bt_noise(xz * 0.13 + 7.0)) * 0.6);
 float forestK = smoothstep(0.62, 0.92, l) * smoothstep(0.35, 0.85, uProgress);
 vec3 col = sand;
 col = mix(col, soil, soilK * 0.85);
