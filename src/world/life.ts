@@ -394,7 +394,7 @@ export class Life implements System {
 
     // Light shafts in the woods: fixed spots in front of the player, fading as you move.
     const strength = canopyCover(this.p) * (ctx.mode === 'walk' ? 1 : 0);
-    this.shaftMat.opacity = 0.11 * smoothstep(0, 0.5, strength);
+    this.shaftMat.opacity = 0.22 * smoothstep(0, 0.5, strength);
     const dir = SUN_DIR;
     for (let i = 0; i < this.shafts.length; i++) {
       const s = this.shafts[i];
@@ -421,7 +421,7 @@ export class Life implements System {
       const normal = new THREE.Vector3().crossVectors(side, axis).normalize();
       const basis = new THREE.Matrix4().makeBasis(side, axis, normal);
       s.quaternion.setFromRotationMatrix(basis);
-      const w = 1.2 + h * 2.2;
+      const w = 1.8 + h * 3;
       s.scale.set(w, len, 1);
       s.visible = h > 0.35;
     }

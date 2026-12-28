@@ -264,7 +264,7 @@ export class Scatter implements System {
       },
       {
         name: 'ferns',
-        farKeep: 0.45,
+        farKeep: 0.35,
         spacing: 1.9,
         half: 76,
         seed: 14,

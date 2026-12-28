@@ -4,7 +4,7 @@
 // lighter far model; far trees cast no shadow. The newest tree springs up.
 import * as THREE from 'three';
 import { Tree } from '@dgreenheck/ez-tree';
-import { mulberry32, treePlacement, WORLD_HALF, waterRadius, type TreeKind, type TreePlacement } from '../logic';
+import { STREAM_CLEARANCE, mulberry32, nearestOnStream, treePlacement, WORLD_HALF, waterRadius, type TreeKind, type TreePlacement } from '../logic';
 import { smoothstep } from '../ecology';
 import type { TierSettings } from '../quality';
 import { barkTextures, leafTexture, type BarkKind, type LeafKind } from './ezTreeTextures';
@@ -34,8 +34,10 @@ export interface TreeInstance {
   variant: number;
   /** Index into the month's planted trees, or -1 for wild ones. */
   index: number;
-  /** Never use the near model (horizon trees). */
+  /** Never use the near model (horizon and high canopy trees). */
   farOnly?: boolean;
+  /** Stands on the walkable map (for collisions). */
+  solid?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -491,10 +493,17 @@ export class Trees implements System {
 
   setTier(t: TierSettings) {
     this.nearDist = t.treeNear;
+    const changed = this.forestKeep !== t.forestKeep;
+    this.forestKeep = t.forestKeep;
+    if (changed && this.ctx) this.setState({ ...this.ctx, growing: false });
     this.lastCam.set(1e9, 1e9);
   }
 
+  private forestKeep = 1;
+  private ctx: StateContext | null = null;
+
   setState(ctx: StateContext) {
+    this.ctx = ctx;
     this.heightAt = (x, z) => ctx.field.heightAt(x, z);
     const list: TreeInstance[] = ctx.trees.map((t, i) => ({
       x: t.x,
@@ -535,8 +544,25 @@ export class Trees implements System {
       if (ctx.trees.some((t) => Math.hypot(t.x - x, t.z - z) < 4)) continue;
       out.push({ x, y: ctx.field.heightAt(x, z), z, scale: 0.3 + r1 * 0.3, rot: r2 * 6.28, hue: r1, kind: r2 < 0.5 ? 'broadleaf' : 'tall', variant: Math.floor(r1 * 2) % 2, index: -1 });
     }
+    // Jungle roof: big canopy trees over lush land, so there are leaves overhead.
+    const roof = Math.round(smoothstep(0.75, 1, p) * 70 * this.forestKeep);
+    const wr = waterRadius(p);
+    tries = 0;
+    let made = 0;
+    while (made < roof && tries++ < 1500) {
+      const x = (rnd() * 2 - 1) * (WORLD_HALF - 2);
+      const z = (rnd() * 2 - 1) * (WORLD_HALF - 2);
+      const r1 = rnd();
+      if (Math.hypot(x, z) < wr + 8 || Math.hypot(x, z - 13.5) < 7) continue;
+      if (ctx.field.lifeAt(x, z) < 0.7 || ctx.field.isWater(x, z)) continue;
+      if (nearestOnStream(x, z).distance < STREAM_CLEARANCE + 1.5) continue;
+      if (ctx.trees.some((t) => Math.hypot(t.x - x, t.z - z) < 5.5)) continue;
+      if (out.some((t) => Math.hypot(t.x - x, t.z - z) < 6)) continue;
+      out.push({ x, y: ctx.field.heightAt(x, z) - 0.2, z, scale: 1.05 + r1 * 0.35, rot: rnd() * 6.28, hue: rnd(), kind: 'tall', variant: Math.floor(rnd() * 2), index: -1, farOnly: true, solid: true });
+      made++;
+    }
     // Horizon forest: far models only, outside the walkable map.
-    const ring = Math.round(smoothstep(0.65, 1, p) * 160);
+    const ring = Math.round(smoothstep(0.65, 1, p) * 140 * this.forestKeep);
     for (let i = 0; i < ring; i++) {
       const a = rnd() * Math.PI * 2;
       const r = 68 + rnd() * 70;
@@ -646,6 +672,6 @@ export class Trees implements System {
 
   /** Where trees stand, for collisions. */
   obstacles(): { x: number; z: number; r: number }[] {
-    return this.instances.filter((t) => !t.farOnly).map((t) => ({ x: t.x, z: t.z, r: this.trunkRadius(t.kind, t.scale) }));
+    return this.instances.filter((t) => !t.farOnly || t.solid).map((t) => ({ x: t.x, z: t.z, r: this.trunkRadius(t.kind, t.scale) }));
   }
 }

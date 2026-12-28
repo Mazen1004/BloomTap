@@ -21,6 +21,8 @@ export interface TierSettings {
   understoryKeep: number;
   /** Trees closer than this use the detailed model and cast shadows. */
   treeNear: number;
+  /** Share of wild trees kept (jungle roof, horizon forest). */
+  forestKeep: number;
   bloom: boolean;
   /** Invisible leaf canopy that dapples the sunlight. */
   canopy: boolean;
@@ -42,6 +44,7 @@ const TIERS: Record<Tier, TierSettings> = {
     weedSpacing: 2.0,
     understoryKeep: 0.4,
     treeNear: 26,
+    forestKeep: 0.45,
     bloom: false,
     canopy: false,
     butterflies: 6,
@@ -60,6 +63,7 @@ const TIERS: Record<Tier, TierSettings> = {
     weedSpacing: 1.5,
     understoryKeep: 0.7,
     treeNear: 40,
+    forestKeep: 0.75,
     bloom: false,
     canopy: true,
     butterflies: 12,
@@ -78,6 +82,7 @@ const TIERS: Record<Tier, TierSettings> = {
     weedSpacing: 1.1,
     understoryKeep: 1,
     treeNear: 55,
+    forestKeep: 1,
     bloom: true,
     canopy: true,
     butterflies: 20,
