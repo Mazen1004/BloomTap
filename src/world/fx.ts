@@ -2,6 +2,7 @@
 // a puff of petals rolls out along the ground. All motion is worked out in
 // the vertex shader from one clock.
 import * as THREE from 'three';
+import { smoothstep } from '../ecology';
 import { mulberry32 } from '../logic';
 import { fxMaterial } from './toon';
 import type { FrameContext, System } from './World';
@@ -124,5 +125,118 @@ export class Bursts implements System {
     if (!this.mesh.visible) return;
     this.uT.value += ctx.dt;
     if (this.uT.value > 4.5) this.mesh.visible = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The whole month is done: a rainbow over the rock and petals from the sky.
+
+const RAIN_VERT = /* glsl */ `
+attribute vec4 aSeed;
+uniform float uT;
+uniform float uAmount;
+varying vec2 vQ;
+varying vec3 vTone;
+void main() {
+  // A box of falling petals that goes where the camera goes.
+  vec3 size = vec3(26.0, 15.0, 26.0);
+  vec3 p = aSeed.xyz * size + vec3(0.0, -(1.5 + aSeed.w) * uT, 0.0);
+  p.xz += vec2(sin(uT * 1.4 + aSeed.w * 30.0), cos(uT * 1.1 + aSeed.w * 50.0)) * 0.5 + uWindDir * uT * 0.6;
+  p = mod(p - cameraPosition + size * 0.5, size) - size * 0.5 + cameraPosition;
+  float d = distance(p, cameraPosition);
+  float s = (0.09 + 0.07 * aSeed.w) * smoothstep(2.0, 4.0, d) * smoothstep(12.5, 9.0, d) * step(aSeed.w, uAmount);
+  float spin = uT * (1.5 + 3.0 * aSeed.w) + aSeed.w * 40.0;
+  vec2 q = position.xy;
+  vec2 r = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * q;
+  r.x *= 0.3 + 0.7 * abs(cos(spin * 1.3));
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  mv.xy += r * s;
+  vQ = q;
+  vTone = aSeed.w < 0.3 ? vec3(1.0, 0.84, 0.36) : aSeed.w < 0.55 ? vec3(1.0) : mix(cBloomShade, cBloomLight, fract(aSeed.w * 9.0));
+  gl_Position = projectionMatrix * mv;
+}`;
+const RAIN_FRAG = /* glsl */ `
+varying vec2 vQ;
+varying vec3 vTone;
+void main() {
+  float w = 0.62 * sqrt(max(0.0, 1.0 - vQ.y * vQ.y)) * (1.0 - 0.3 * vQ.y);
+  if (abs(vQ.x) > w) discard;
+  gl_FragColor = vec4(vTone * (0.92 + 0.14 * vQ.y), 1.0);
+  #include <colorspace_fragment>
+}`;
+const BOW_VERT = /* glsl */ `varying vec2 vQ; void main() { vQ = position.xy; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`;
+const BOW_FRAG = /* glsl */ `
+varying vec2 vQ;
+uniform float uBow; // how far it has drawn itself, then how bright
+uniform float uFade;
+void main() {
+  float r = length(vQ);
+  float k = (r - 0.8) / 0.2;
+  if (k < 0.0 || k > 1.0) discard;
+  // Six soft bands, painted rather than smeared.
+  float i = clamp(k * 6.0 + 0.5, 0.5, 6.5);
+  float b = floor(i) + smoothstep(0.3, 0.7, fract(i)) - 0.5;
+  vec3 c = mix(vec3(0.62, 0.5, 0.95), vec3(0.32, 0.72, 1.0), clamp(b, 0.0, 1.0));
+  c = mix(c, vec3(0.42, 0.9, 0.55), clamp(b - 1.0, 0.0, 1.0));
+  c = mix(c, vec3(1.0, 0.9, 0.38), clamp(b - 2.0, 0.0, 1.0));
+  c = mix(c, vec3(1.0, 0.66, 0.32), clamp(b - 3.0, 0.0, 1.0));
+  c = mix(c, vec3(1.0, 0.44, 0.48), clamp(b - 4.0, 0.0, 1.0));
+  float along = 1.0 - atan(vQ.y, vQ.x) / 3.1416;
+  float a = smoothstep(0.0, 0.16, k) * smoothstep(1.0, 0.84, k) * smoothstep(uBow, uBow - 0.08, along) * uFade * 0.72;
+  gl_FragColor = vec4(c, a * smoothstep(0.0, 0.3, vQ.y));
+  #include <colorspace_fragment>
+}`;
+
+export class Finale implements System {
+  private t = -1;
+  private uT = { value: 0 };
+  private uAmount = { value: 0 };
+  private uBow = { value: 0 };
+  private uFade = { value: 0 };
+  private petals: THREE.Mesh;
+  private bow: THREE.Mesh;
+  private reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  constructor(scene: THREE.Scene) {
+    const rnd = mulberry32(606);
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: 900 * 4 }, rnd)), 4));
+    g.instanceCount = 900;
+    this.petals = new THREE.Mesh(g, fxMaterial({ vertex: RAIN_VERT, fragment: RAIN_FRAG, transparent: false, depthWrite: true, uniforms: { uT: this.uT, uAmount: this.uAmount } }));
+    this.bow = new THREE.Mesh(new THREE.RingGeometry(0.79, 1.01, 72, 1, 0, Math.PI), fxMaterial({ vertex: BOW_VERT, fragment: BOW_FRAG, uniforms: { uBow: this.uBow, uFade: this.uFade } }));
+    this.bow.position.set(4, -6, -92);
+    this.bow.scale.set(88, 55, 1);
+    this.bow.renderOrder = -5;
+    this.petals.frustumCulled = this.bow.frustumCulled = false;
+    scene.add(this.petals, this.bow);
+    this.show(false);
+  }
+
+  private show(on: boolean) {
+    this.bow.visible = on;
+    this.petals.visible = on && !this.reduced;
+  }
+
+  start() {
+    this.t = 0;
+    this.show(true);
+  }
+
+  setState() {
+    this.t = -1;
+    this.show(false);
+  }
+
+  update(ctx: FrameContext) {
+    if (this.t < 0) return;
+    const t = (this.t += ctx.dt);
+    this.uT.value = t;
+    // Drawn from one end to the other; with less motion it only fades in.
+    this.uBow.value = this.reduced ? 1.1 : smoothstep(0.6, 2.8, t) * 1.1;
+    this.uFade.value = smoothstep(0.3, 2, t) * (1 - smoothstep(13, 19, t));
+    this.uAmount.value = smoothstep(0.8, 3, t) * (1 - smoothstep(8, 15, t));
+    if (t > 19) this.setState();
   }
 }

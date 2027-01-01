@@ -39,6 +39,11 @@ float gust = windGust(xz);
 grass = mix(grass, cGrassTip, gust * 0.13);
 vec3 col = mix(sand, cDry, smoothstep(0.0, 0.5, mead) * 0.85);
 col = mix(col, grass, smoothstep(0.35, 0.75, mead));
+// Outside the closed meadow a dry blush and scattered sprouts run on ahead of it, so its edge is never a cut-out.
+float ahead = smoothstep(0.03, 0.34, life) * (1.0 - smoothstep(0.2, 0.7, mead)) * smoothstep(0.1, 0.4, F.z);
+float spk = bt_noise(xz * 0.85 + 2.0) * 0.55 + bt_noise(xz * 2.1 + 6.0) * 0.45 + (life - 0.34) * 0.9;
+col = mix(col, cDry, ahead * 0.3);
+col = mix(col, mix(cDry, grass, 0.8), ahead * smoothstep(0.5, 0.58, spk) * mix(0.55, 0.9, afar));
 vec3 path = mix(cPath, cSandA, smoothstep(0.35, 0.7, m));
 path = mix(path, cSandB, (1.0 - smoothstep(0.5, 0.72, pn)) * 0.45);
 col = mix(col, path, pathK * (uProgress > 0.0 ? 0.96 : 0.7));

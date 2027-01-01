@@ -57,6 +57,14 @@ export function sunk(scale: number, duck: number): number | THREE.Vector3 {
 }
 
 const bodyMat = toonMaterial({ side: THREE.DoubleSide, receive: 0.62, wrap: 0.5, pops: true });
+/** The newest tree wears this while a shot shows it: a warm glow round its edges, so it stands out in a full forest. */
+const heroGlow = { value: 0 };
+const heroMat = toonMaterial({
+  ...{ side: THREE.DoubleSide, receive: 0.62, wrap: 0.5, pops: true },
+  uniforms: { uHeroGlow: heroGlow },
+  fragmentHead: 'uniform float uHeroGlow;',
+  fragment: 'float hf = pow(1.0 - abs(dot(N, normalize(cameraPosition - vW))), 1.5); albedo *= 1.0 + 0.2 * uHeroGlow; glow += (cGlow * vec3(1.0, 0.86, 0.5) * hf * smoothstep(-0.25, 0.45, N.y) * 0.45 + albedo * 0.16) * uHeroGlow;',
+});
 
 export class Trees implements System {
   private batches = new Map<string, Batch>();
@@ -114,7 +122,9 @@ export class Trees implements System {
     return [...trees.map((t) => ({ ...t, key: `${t.kind}${t.variant}` })), ...wild]
       .map((t) => {
         const m = this.batches.get(t.key)!.model;
-        return { x: t.x, z: t.z, r: (m.trunk * 2.6 + m.spread * 0.16) * t.scale, strength: 0.55 };
+        // Out at the rim, past the cast shadows, the whole crown leaves its shade.
+        const rim = smoothstep(36, 50, Math.hypot(t.x, t.z));
+        return { x: t.x, z: t.z, r: (m.trunk * 2.6 + m.spread * (0.16 + 0.8 * rim)) * t.scale, strength: 0.55 + 0.25 * rim };
       })
       .concat([{ x: OLD_TREE.x, z: OLD_TREE.z, r: 2.4, strength: 0.5 }]);
   }
@@ -133,11 +143,12 @@ export class Trees implements System {
       duck: 0,
     }));
     this.clearNewest();
+    heroGlow.value = 0;
     if (ctx.growing && this.trees.length) {
       const tree = this.trees.pop()!;
       const b = this.batches.get(tree.key)!;
-      const body = new Instances(this.scene, b.model.body, bodyMat, 1);
-      const shell = new Instances(this.scene, b.model.shell, bodyMat, 1, { cast: false });
+      const body = new Instances(this.scene, b.model.body, heroMat, 1);
+      const shell = new Instances(this.scene, b.model.shell, heroMat, 1, { cast: false });
       this.newest = { tree, t: -1, body, shell };
       for (const i of [body, shell]) {
         i.add(V(tree.x, tree.y - 0.05, tree.z), tree.rot, 0.001, tree.tint);
@@ -322,7 +333,10 @@ export class Trees implements System {
       i.set(0, at, n.tree.rot, V(s * sx, s * Math.max(0.01, sy), s * sx));
       i.touch();
     }
-    if (t > 4 && !this.holdNewest) {
+    // The very first tree needs no help: it stands alone.
+    const want = t > 0.5 && (this.holdNewest || t < 3) ? smoothstep(0.02, 0.3, this.ctx?.p ?? 0) : 0;
+    heroGlow.value += THREE.MathUtils.clamp(want - heroGlow.value, -dt * 0.9, dt * 1.4);
+    if (t > 4 && !this.holdNewest && heroGlow.value < 0.01) {
       // Hand it over to the batches.
       this.trees.push(n.tree);
       this.clearNewest();

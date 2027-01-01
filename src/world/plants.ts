@@ -250,6 +250,12 @@ export function flower(v: number): THREE.BufferGeometry {
     }
     for (let i = 0; i < 3; i++) blade(m, V(0, 0, 0), i * 2.1, 0.2, 0.07, 0.9, 0.5, { kind: KIND.stalk, rows: 3, sway: 0.06 });
   }
+  // Stems and leaves take the light like the grass round them, so heads never seem to float.
+  for (let i = 0; i < m.count; i++) {
+    if (m.dat[i * 4 + 2] !== KIND.stalk) continue;
+    const n = V(m.nor[i * 3], m.nor[i * 3 + 1], m.nor[i * 3 + 2]).lerp(V(0, 1, 0), 0.8).normalize();
+    m.nor.splice(i * 3, 3, n.x, n.y, n.z);
+  }
   return m.build();
 }
 

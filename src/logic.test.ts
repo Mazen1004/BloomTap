@@ -11,11 +11,27 @@ import {
   progress,
   remainingMs,
   stageFor,
+  stageLook,
+  STAGE_STARTS,
+  springTide,
   treePlacement,
   treesThisMonth,
   type Session,
 } from './logic';
 import { keepClear } from './layout';
+
+describe('looks', () => {
+  it('leaves the composed looks where they are', () => {
+    for (const p of [0, 0.1, 0.3, 0.6, 1]) expect(stageLook(p)).toBeCloseTo(p, 5);
+  });
+  it('tips over on the first day of a stage, and never runs back', () => {
+    for (const at of STAGE_STARTS) expect(stageLook(at) - stageLook(at - 1 / 60)).toBeGreaterThan(0.09);
+    for (let n = 1; n <= 300; n++) {
+      expect(stageLook(n / 300)).toBeGreaterThanOrEqual(stageLook((n - 1) / 300));
+      expect(springTide(n / 300)).toBeGreaterThan(springTide((n - 1) / 300));
+    }
+  });
+});
 
 describe('progress and stages', () => {
   it('clamps progress to 0..1', () => {

@@ -5,6 +5,7 @@ import { smoothstep } from '../ecology';
 import { ARCH, CAMP, CLIFF, FALL, FIRE, PATH, SIGN, WELL, pathDistance, smoothPath } from '../layout';
 import { STAGE_STARTS, mulberry32, nearestOnStream, type Stage as StageName } from '../logic';
 
+import type { TierSettings } from '../quality';
 import type { Obstacle } from './controls';
 import type { Field, Occluder } from './field';
 import { KIND, Model, V, grad, hex, ico, leaf, place, rock, vertical } from './geo';
@@ -63,12 +64,14 @@ const BACK: [number, number, number, number, number, number, number, number][] =
   return out;
 })();
 
-function springRock(m: Model) {
-  for (const [x, y, z, rx, ry, rz, seed, flat] of [...FACE, ...BACK]) rock(m, V(x, y, z), V(rx, ry, rz), 60 + seed, rx > 1.4 ? (seed < 20 ? 5 : 4) : 3, { flat, rotY: 0.35 * Math.sin(seed * 2.3) });
+/** `back`: where the stones behind the rock go, which on low need not cast. */
+function springRock(m: Model, back: Model, fine: boolean) {
+  const less = fine ? 0 : 1;
+  for (const [x, y, z, rx, ry, rz, seed, flat] of [...FACE, ...BACK]) rock(seed < 20 ? m : back, V(x, y, z), V(rx, ry, rz), 60 + seed, (rx > 1.4 ? (seed < 20 ? 5 - less : 3) : seed < 20 ? 3 : 2) - less, { flat, rotY: 0.35 * Math.sin(seed * 2.3) });
 }
 
 /** Ivy spilling over the edge of the rock on every side but the waterfall's: more of it as the month goes on. */
-function rockIvy(m: Model, f: Field, p: number) {
+function rockIvy(m: Model, f: Field, p: number, fine: boolean) {
   const rnd = mulberry32(313);
   const grown = smoothstep(0.12, 0.85, p);
   const stones = [...FACE, ...BACK].filter(([x, , z, rx]) => rx > 0.9 && Math.abs(x - FALL.x) > rx + 1.1 && z < 0);
@@ -87,7 +90,7 @@ function rockIvy(m: Model, f: Field, p: number) {
         const q = V(x + n.x * rx * 0.97, y + n.y * ry * 0.86, z + n.z * rz * 0.97);
         const size = (0.34 - 0.018 * i) * (0.8 + 0.4 * rnd());
         const bloom = rnd() < 0.08 * grown;
-        if (!keep || q.y < f.heightAt(q.x, q.z) - 0.05) continue;
+        if (!keep || (!fine && s > 1) || q.y < f.heightAt(q.x, q.z) - 0.05) continue;
         for (const side of [-1, 1]) leaf(m, q.clone().add(V(-Math.sin(wob) * side * 0.1, 0, Math.cos(wob) * side * 0.1)), n, size, rnd, { kind: bloom ? KIND.bloom : KIND.tall, tone: 0.35 + 0.45 * rnd(), ao: 0.9, sway: 0.015 });
       }
     }
@@ -547,6 +550,9 @@ export class Props implements System {
   /** What came with the newest tree: waits, then pops up on its own. `t` < 0 until told to. */
   private fresh: { meshes: THREE.Mesh[]; seed: boolean; t: number; wait: number } | null = null;
   private ctx: StateContext | null = null;
+  /** Too small to cast: its shadows would only freckle the rock. */
+  private ivy = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
+  private fine = true;
   private flame: THREE.Mesh;
   private halos: THREE.Mesh;
   private seed: THREE.Mesh;
@@ -555,7 +561,8 @@ export class Props implements System {
 
   constructor(private scene: THREE.Scene) {
     this.mesh.castShadow = this.mesh.receiveShadow = true;
-    this.mesh.frustumCulled = false;
+    this.ivy.receiveShadow = true;
+    this.mesh.frustumCulled = this.ivy.frustumCulled = false;
     this.flame = new THREE.Mesh(flameGeometry(), fxMaterial({ transparent: false, depthWrite: true, vertex: FLAME_VERT, fragment: FLAME_FRAG }));
     this.halos = new THREE.Mesh(new THREE.InstancedBufferGeometry(), fxMaterial({ vertex: HALO_VERT, fragment: HALO_FRAG, blending: THREE.AdditiveBlending }));
     this.halos.frustumCulled = false;
@@ -563,7 +570,13 @@ export class Props implements System {
     // A seed of light: two smooth cones, like a drop.
     const drop = new THREE.LatheGeometry([0, 0.16, 0.3, 0.36, 0.33, 0.22, 0.1, 0].map((r, i) => new THREE.Vector2(r, [-0.42, -0.34, -0.18, 0, 0.18, 0.4, 0.62, 0.78][i])), 20);
     this.seed = new THREE.Mesh(drop, fxMaterial({ transparent: false, depthWrite: true, vertex: SEED_VERT, fragment: SEED_FRAG }));
-    scene.add(this.mesh, this.flame, this.halos, this.seed);
+    scene.add(this.mesh, this.ivy, this.flame, this.halos, this.seed);
+  }
+
+  setTier(t: TierSettings) {
+    this.fine = t.tier !== 'low';
+    this.key = '';
+    if (this.ctx) this.setState(this.ctx);
   }
 
   occluders(p: number): Occluder[] {
@@ -588,8 +601,12 @@ export class Props implements System {
     this.dropFresh();
     const meshes: THREE.Mesh[] = [];
     const m = new Model();
-    springRock(m);
-    if (p > 0.12) rockIvy(m, f, p);
+    const ivy = new Model();
+    springRock(m, this.fine ? m : ivy, this.fine);
+    if (p > 0.12) rockIvy(ivy, f, p, this.fine);
+    this.ivy.visible = ivy.count > 0;
+    this.ivy.geometry.dispose();
+    this.ivy.geometry = ivy.build();
     const ay = f.heightAt(ARCH.x, ARCH.z) - 0.05;
     arch(m, ay);
     append(m, well(), place(V(WELL.x, f.heightAt(WELL.x, WELL.z) - 0.02, WELL.z), [0, 0.35, 0], 0.98));
@@ -640,7 +657,7 @@ export class Props implements System {
     const hasFire = p >= 0.24;
     this.flame.visible = hasFire;
     this.flame.position.set(FIRE.x, f.heightAt(FIRE.x, FIRE.z) + 0.12, FIRE.z);
-    const k = p < JUNGLE ? 0 : 0.35 + 0.65 * smoothstep(JUNGLE, 1, p);
+    const k = p < JUNGLE ? 0 : 0.6 + 0.4 * smoothstep(JUNGLE, 1, p);
     this.seed.visible = k > 0;
     this.seed.position.set(ARCH.x, ay + 2.35, ARCH.z);
     this.seedSize = 0.5 + 0.9 * k;
@@ -687,9 +704,9 @@ export class Props implements System {
   /** From where a new stage shows its landmark best. The first spring has the tree itself. */
   vista(stage: StageName, final: boolean): { eye: THREE.Vector3; target: THREE.Vector3; radius: number } | null {
     const y = (x: number, z: number, up: number) => V(x, this.ctx!.field.heightAt(x, z) + up, z);
-    if (final) return { eye: V(0.2, 6.4, 13.5), target: V(0.9, 3.4, -11), radius: 9 };
-    if (stage === 'Jungle') return { eye: V(0.4, 5.6, -0.6), target: y(ARCH.x - 0.9, ARCH.z, 1.5), radius: 4.6 };
-    if (stage === 'Woodland') return { eye: V(12.2, 3.9, 2.6), target: y(BRIDGE.x - 0.6, BRIDGE.z, 1.5), radius: 4.4 };
+    if (final) return { eye: V(0.2, 6.2, 11.5), target: V(1.2, 6.6, -11), radius: 9 };
+    if (stage === 'Jungle') return { eye: V(0.4, 5.6, -0.6), target: y(ARCH.x - 0.9, ARCH.z, 2.5), radius: 4.6 };
+    if (stage === 'Woodland') return { eye: V(9.8, 4.7, 5.8), target: V(6.3, 3.3, -9), radius: 5.5 };
     if (stage === 'Oasis') return { eye: V(0.8, 5.0, 18.5), target: V(0.4, 1.3, 3), radius: 7.5 };
     return null;
   }

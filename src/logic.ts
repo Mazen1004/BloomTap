@@ -75,9 +75,19 @@ export function greenRadius(p: number): number {
   return p <= 0 ? 0 : 12 + p * 82;
 }
 
+/**
+ * Progress as the spring and its flowers see it: the day the oasis begins the
+ * pool swells and the banks break into bloom, then it eases back in step.
+ */
+export function springTide(p: number): number {
+  const from = STAGE_STARTS[0];
+  const to = 0.3;
+  return p < from || p >= to ? p : 0.25 + ((to - 0.25) * (p - from)) / (to - from);
+}
+
 /** Radius of the pool at the centre, in metres. 0 = dry well. */
 export function waterRadius(p: number): number {
-  return p <= 0 ? 0 : 3.4 + p * 3.8;
+  return p <= 0 ? 0 : 3.4 + springTide(p) * 3.8;
 }
 
 /** Small deterministic PRNG so every tree keeps its spot between visits. */

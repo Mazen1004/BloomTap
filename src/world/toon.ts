@@ -318,7 +318,8 @@ void main() {
   #ifdef SHY
   // Lie down before the lens instead of filling it.
   float shy = smoothstep(0.5, 2.3, distance(root.xz, cameraPosition.xz)) + smoothstep(2.0, 4.0, cameraPosition.y - root.y);
-  W.y = root.y + (W.y - root.y) * mix(0.24, 1.0, min(shy, 1.0));
+  shy = min(shy, 1.0);
+  W = root + (W - root) * vec3(mix(0.55, 1.0, shy), mix(0.24, 1.0, shy), mix(0.55, 1.0, shy));
   #endif
   #endif
   // Where the surface looks up cast shadows; grass uses its root, so blades shade as one carpet.

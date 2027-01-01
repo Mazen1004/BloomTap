@@ -2,7 +2,7 @@
 // they can be tested. Everything is driven by `p`, the share of the monthly
 // goal reached (0..1), and by where the trees were planted.
 
-import { greenRadius, mulberry32, waterRadius } from './logic';
+import { greenRadius, mulberry32, springTide, waterRadius } from './logic';
 
 export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -48,7 +48,7 @@ export function layerAmount(layer: Layer, p: number): number {
   if (p <= 0) return from;
   if (from === 0 && p < start) return 0;
   // Living layers show a little as soon as they start, then fill in.
-  const t = smoothstep(start, full, p);
+  const t = smoothstep(start, full, springTide(p));
   const v = lerp(from, to, t);
   return from === 0 ? Math.max(v, least) : v;
 }

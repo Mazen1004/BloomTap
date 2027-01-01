@@ -11,7 +11,7 @@ import { START } from '../layout';
 import { poolEdge, streamWaterAt } from '../terrain';
 import { Controls, EYE_HEIGHT, type Obstacle } from './controls';
 import { Field } from './field';
-import { Bursts } from './fx';
+import { Bursts, Finale } from './fx';
 import { Grass } from './grass';
 import { Ground } from './ground';
 import { Horizon } from './horizon';
@@ -103,6 +103,7 @@ export class World {
   private flight = { t: 0, from: new THREE.Vector3(), fromQ: new THREE.Quaternion(), dir: 1 as 1 | -1, angle: 0.2, orbit: 50 };
   private state = { count: -1, goal: -1, p: -1 };
   private planted: TreePlacement[] = [];
+  private ctx: StateContext | null = null;
   private resolveReady!: () => void;
   private isReady = false;
 
@@ -175,7 +176,8 @@ export class World {
       this.scatter = new Scatter(this.scene);
       this.props = new Props(this.scene);
       this.bursts = new Bursts(this.scene);
-      this.systems.push(this.sky, new Horizon(this.scene), new Grass(this.scene), new Water(this.scene), this.props, this.scatter, this.trees, new Life(this.scene), this.bursts);
+      this.finale = new Finale(this.scene);
+      this.systems.push(this.sky, new Horizon(this.scene), new Grass(this.scene), new Water(this.scene), this.props, this.scatter, this.trees, new Life(this.scene), this.bursts, this.finale);
       for (const sys of this.systems) sys.setTier?.(this.settings);
     } catch (err) {
       console.error('BloomTap world:', err);
@@ -202,6 +204,7 @@ export class World {
   private scatter: Scatter | null = null;
   private props: Props | null = null;
   private bursts: Bursts | null = null;
+  private finale: Finale | null = null;
 
   /** Rebuild the list of things the player can't walk through. */
   private collectObstacles() {
@@ -319,7 +322,7 @@ export class World {
     const occluders = [...(this.trees?.occluders(this.planted, wild) ?? []), ...(this.props?.occluders(progress) ?? [])];
     this.field.bake(progress, [...this.planted, ...wild], Math.min(prevP, progress), [...prevTrees, ...prevWild], occluders);
     this.ground.update(progress);
-    const ctx: StateContext = { p: progress, count, goal, trees: this.planted, wild, prevWild, field: this.field, prevP: Math.min(prevP, progress), growing: grew };
+    const ctx: StateContext = (this.ctx = { p: progress, count, goal, trees: this.planted, wild, prevWild, field: this.field, prevP: Math.min(prevP, progress), growing: grew });
     for (const sys of this.systems) sys.setState?.(ctx);
     this.collectObstacles();
     if (this.pendingCam) {
@@ -516,6 +519,7 @@ export class World {
       shared.uGrow.value.w = 0;
       this.grow = null;
       if (this.trees) this.trees.holdNewest = false;
+      if (this.ctx) this.ctx.growing = false; // in case the systems are rebuilt later
     }
   }
 
@@ -524,6 +528,7 @@ export class World {
     const m = (this.moment = { ...this.pendingMoment!, t: 0, shown: false });
     this.pendingMoment = null;
     this.onStageUp?.({ stage: m.stage, final: m.final });
+    if (m.final) this.finale?.start();
     const view = this.props?.vista(m.stage, m.final);
     // Only if the player is still watching.
     if (this.director.away && !this.director.homeward && view) {
@@ -584,7 +589,7 @@ export class World {
     this.last = now;
     this.lastRender = now;
     this.fps = this.fps * 0.95 + (dt > 0 ? 1 / dt : 0) * 0.05;
-    if (!this.tierLocked && !idle && this.monitor.push(dt * 1000)) {
+    if (!this.tierLocked && !idle && !this.grow && !this.moment && this.monitor.push(dt * 1000)) {
       const next = stepDown(this.tier);
       if (next) {
         this.tier = next;

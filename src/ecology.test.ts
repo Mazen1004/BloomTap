@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest';
+import { WORLD_HALF, greenRadius } from './logic';
 import {
   TREE_PATCH,
   birdCount,
   gridPlacement,
   grassHeight,
+  landRadius,
   layerAmount,
   lifeAt,
   valueNoise,
 } from './ecology';
+
+describe('landRadius', () => {
+  it('follows the spring until the jungle closes, then runs over every edge', () => {
+    for (const p of [0, 0.1, 0.3, 0.6]) expect(landRadius(p)).toBeCloseTo(greenRadius(p), 5);
+    for (let p = 0.01; p < 1; p += 0.01) expect(landRadius(p + 0.01)).toBeGreaterThan(landRadius(p));
+  });
+  it('leaves no sand on the map at the end of the month, trees or not', () => {
+    for (let x = -WORLD_HALF; x <= WORLD_HALF; x += 4) for (let z = -WORLD_HALF; z <= WORLD_HALF; z += 4) expect(lifeAt(x, z, 1, [])).toBeGreaterThan(0.95);
+  });
+});
 
 describe('layerAmount', () => {
   it('has no living layers in the desert', () => {

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { smoothstep } from '../ecology';
 import { FALL } from '../layout';
-import { POOL_LEVEL, mulberry32, streamLength, streamPath, waterRadius } from '../logic';
+import { POOL_LEVEL, mulberry32, springTide, streamLength, streamPath, waterRadius } from '../logic';
 import { heightAt, poolEdge, streamWaterAt, streamWidthAt } from '../terrain';
 import { KIND, Model, V, grad, hex, ico, place } from './geo';
 import { Instances } from './instances';
@@ -278,7 +278,7 @@ export class Water implements System {
       this.uWidth.value = width;
       this.uFall.value.z = 0.45 + 0.55 * smoothstep(0, 0.8, p);
       PADS.forEach(([x, z, s, bloom], i) => {
-        const k = smoothstep(0.1 + i * 0.04, 0.2 + i * 0.045, p);
+        const k = smoothstep(0.1 + i * 0.04, 0.2 + i * 0.045, springTide(p));
         if (k <= 0 || poolEdge(x, z, p) > -0.5) return;
         const at = V(x, POOL_LEVEL, z);
         this.pads.add(at, i * 2.1, s * 1.15 * k, [0.5, (i * 0.37) % 1, 0, 0]);

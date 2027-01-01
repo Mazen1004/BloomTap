@@ -91,6 +91,25 @@ function outline(s: Subject, eye: THREE.Vector3): THREE.Vector3[] {
   return pts;
 }
 
+/** How much the subject would get lost against what stands beside and close behind it, seen from `eye`. */
+function crowding(eye: THREE.Vector3, s: Subject, stage: Stage): number {
+  const ax = s.at.x - eye.x;
+  const az = s.at.z - eye.z;
+  const len = Math.hypot(ax, az);
+  let n = 0;
+  for (const b of stage.blockers) {
+    if (b.cost < 0.1 || b.blobs.length < 2) continue;
+    const { c, r } = b.blobs[1];
+    const along = ((c.x - eye.x) * ax + (c.z - eye.z) * az) / len;
+    if (along < len * 0.45 || along > len * 2.2) continue;
+    // Both as they look from here.
+    const gap = Math.abs((c.x - eye.x) * az - (c.z - eye.z) * ax) / len / along - (r.x * 1.3) / along - s.spread / len;
+    const tall = (c.y + r.y - eye.y) / along - (s.at.y + s.height * 0.5 - eye.y) / len;
+    if (tall > 0) n += smoothstep(0.06, -0.12, gap) * (along < len ? 1 : smoothstep(2.2, 1.1, along / len));
+  }
+  return n;
+}
+
 /** What stands between `eye` and the points, and the share of points hidden by things that can't duck. */
 function inTheWay(eye: THREE.Vector3, pts: readonly THREE.Vector3[], stage: Stage): { ducks: Set<Ducking>; cost: number; hidden: number } {
   const ducks = new Set<Ducking>();
@@ -184,7 +203,7 @@ export function planTreeShot(s: Subject, from: THREE.Vector3, lens: Lens, stage:
   const crown = s.blobs.slice(1);
   const aim = s.at.clone().lerp(crown.reduce((m, b) => m.addScaledVector(b.c, 1 / crown.length), V()).setY(s.at.y), 0.72);
   let best: (Shot & { score: number }) | null = null;
-  for (const share of [0.44, 0.49, 0.39]) {
+  for (const share of [0.41, 0.46, 0.36]) {
     const d = Math.max(least, s.height / (2 * share * k)) * 1.04;
     for (const rise of [0.24, 0.42, 0.64]) {
       for (let i = 0; i < 24; i++) {
@@ -197,10 +216,12 @@ export function planTreeShot(s: Subject, from: THREE.Vector3, lens: Lens, stage:
         if (eye.y - s.at.y > s.height * 0.95) continue;
         const turn = Math.abs(Math.atan2(Math.sin(a - home), Math.cos(a - home))) / Math.PI;
         const lit = 0.5 - 0.5 * (Math.sin(a) * stage.sun.x + Math.cos(a) * stage.sun.z);
-        let score = turn * 0.45 + lit * 0.4 + rise * 0.5 + Math.abs(share - 0.44) * 2 + from.distanceTo(eye) * 0.004;
+        let score = turn * 0.45 + lit * 0.4 + rise * 0.5 + Math.abs(share - 0.41) * 2 + from.distanceTo(eye) * 0.004;
         if (best && score >= best.score) continue;
         const way = inTheWay(eye, outline(s, eye), stage);
         score += way.cost + way.hidden * 14;
+        if (best && score >= best.score) continue;
+        score += crowding(eye, s, stage) * 0.3;
         if (best && score >= best.score) continue;
         const { quaternion } = frame(eye, aim, s.at.y, s.at.y + s.height, 0.06, lens);
         best = { position: eye, quaternion, ducks: [...way.ducks], hidden: way.hidden, score };

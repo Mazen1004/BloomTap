@@ -610,7 +610,7 @@ dialog input {
     gap: 14px;
   }
   .hint {
-    max-width: 200px;
+    max-width: min(236px, calc(100vw - 172px));
     text-align: right;
   }
   .overview .joystick {
@@ -620,6 +620,14 @@ dialog input {
 
 /* On narrow screens the board spans the top; tuck the overview chip under it. */
 @media (max-width: 560px) {
+  .hud {
+    width: auto;
+    right: var(--gap-right);
+  }
+  /* News takes the hint's place. */
+  body:has(.toast.show, .banner.show) .look-hint {
+    opacity: 0;
+  }
   .overview-btn {
     top: calc(max(14px, env(safe-area-inset-top)) + 100px);
   }
