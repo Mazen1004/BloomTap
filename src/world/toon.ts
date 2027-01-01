@@ -208,6 +208,8 @@ export interface ToonOptions {
   /** Code run on the world position: may change `W` (world), `N` (world normal), `col`, `dat`. */
   vertex?: string;
   vertexHead?: string;
+  /** GLSL: share of the usual haze. */
+  haze?: string;
   /** Code that may change `albedo`, `N`, `ao`, `alpha`, `glow` (added light). */
   fragment?: string;
   fragmentHead?: string;
@@ -400,7 +402,7 @@ void main() {
   float sd = distance(vW.xz, uPlayer.xz);
   sh = mix(1.0, sh, receive * (1.0 - smoothstep(uShadowReach * 0.8, uShadowReach, sd)));
   vec3 c = btShade(albedo, N, V, sh, ao, ${wrap}) + glow;
-  c = btGrade(btHaze(c, vW));
+  c = btGrade(mix(c, btHaze(c, vW), ${o.haze ?? '1.0'}));
   gl_FragColor = vec4(c, alpha);
   #include <colorspace_fragment>
 }`,

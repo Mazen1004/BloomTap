@@ -62,8 +62,9 @@ const heroGlow = { value: 0 };
 const heroMat = toonMaterial({
   ...{ side: THREE.DoubleSide, receive: 0.62, wrap: 0.5, pops: true },
   uniforms: { uHeroGlow: heroGlow },
+  haze: '1.0 - 0.8 * uHeroGlow',
   fragmentHead: 'uniform float uHeroGlow;',
-  fragment: 'float hf = pow(1.0 - abs(dot(N, normalize(cameraPosition - vW))), 1.5); albedo *= 1.0 + 0.2 * uHeroGlow; glow += (cGlow * vec3(1.0, 0.86, 0.5) * hf * smoothstep(-0.25, 0.45, N.y) * 0.45 + albedo * 0.16) * uHeroGlow;',
+  fragment: 'float hf = pow(1.0 - abs(dot(N, normalize(cameraPosition - vW))), 1.5); albedo = mix(albedo, pow(albedo, vec3(0.72)) * vec3(1.14, 1.08, 0.8), uHeroGlow * 0.8); albedo = mix(albedo, vec3(0.42, 0.78, 0.1) * (0.55 + 0.6 * dot(albedo, vec3(0.3, 0.6, 0.1))), uHeroGlow * 0.6 * smoothstep(1.1, 1.6, albedo.g / max(albedo.r, 0.01))); glow += (cGlow * vec3(1.0, 0.86, 0.5) * hf * smoothstep(-0.25, 0.45, N.y) * 0.45 + albedo * 0.2) * uHeroGlow;',
 });
 
 export class Trees implements System {

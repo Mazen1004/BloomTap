@@ -101,11 +101,11 @@ function crowding(eye: THREE.Vector3, s: Subject, stage: Stage): number {
     if (b.cost < 0.1 || b.blobs.length < 2) continue;
     const { c, r } = b.blobs[1];
     const along = ((c.x - eye.x) * ax + (c.z - eye.z) * az) / len;
-    if (along < len * 0.45 || along > len * 2.2) continue;
+    if (along < len * 0.2 || along > len * 2.2) continue;
     // Both as they look from here.
     const gap = Math.abs((c.x - eye.x) * az - (c.z - eye.z) * ax) / len / along - (r.x * 1.3) / along - s.spread / len;
     const tall = (c.y + r.y - eye.y) / along - (s.at.y + s.height * 0.5 - eye.y) / len;
-    if (tall > 0) n += smoothstep(0.06, -0.12, gap) * (along < len ? 1 : smoothstep(2.2, 1.1, along / len));
+    if (tall > 0) n += smoothstep(along < len * 0.9 ? 0.4 : 0.06, -0.12, gap) * (along < len ? 1 : smoothstep(2.2, 1.1, along / len));
   }
   return n;
 }
@@ -216,7 +216,7 @@ export function planTreeShot(s: Subject, from: THREE.Vector3, lens: Lens, stage:
         if (eye.y - s.at.y > s.height * 0.95) continue;
         const turn = Math.abs(Math.atan2(Math.sin(a - home), Math.cos(a - home))) / Math.PI;
         const lit = 0.5 - 0.5 * (Math.sin(a) * stage.sun.x + Math.cos(a) * stage.sun.z);
-        let score = turn * 0.45 + lit * 0.4 + rise * 0.5 + Math.abs(share - 0.41) * 2 + from.distanceTo(eye) * 0.004;
+        let score = turn * 0.45 + lit * 0.9 + rise * 0.5 + Math.abs(share - 0.41) * 2 + from.distanceTo(eye) * 0.004;
         if (best && score >= best.score) continue;
         const way = inTheWay(eye, outline(s, eye), stage);
         score += way.cost + way.hidden * 14;
