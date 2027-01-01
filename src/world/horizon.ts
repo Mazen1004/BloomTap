@@ -25,7 +25,7 @@ function mesa(seed: number, tiers: number, topR: number): THREE.BufferGeometry {
     y += h;
   }
   prof.push([topR * 0.5, 1.02, 1], [0.001, 1.03, 1]);
-  const pts: THREE.Vector3[][] = prof.map(([r, h], i) =>
+  const pts: THREE.Vector3[][] = prof.map(([r, h]) =>
     Array.from({ length: seg }, (_, k) => {
       const a = (k / seg) * Math.PI * 2;
       const u = V(Math.cos(a), 0, Math.sin(a));
@@ -38,6 +38,8 @@ function mesa(seed: number, tiers: number, topR: number): THREE.BufferGeometry {
       const along = V().subVectors(pts[i][(k + 1) % seg], pts[i][(k + seg - 1) % seg]);
       const upv = V().subVectors(pts[Math.min(prof.length - 1, i + 1)][k], pts[Math.max(0, i - 1)][k]);
       const n = V().crossVectors(upv, along).normalize();
+      // Ledges stay bare; only the flat top turns green.
+      if (i < prof.length - 3) n.setY(Math.min(n.y, 0.35)).normalize();
       if (i === prof.length - 1) n.set(0, 1, 0);
       m.vert(pts[i][k], n, grad(prof[i][2]), { kind: KIND.rock, ao: i === 0 ? 0.7 : 1 });
     }

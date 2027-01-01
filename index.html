@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-stage="Desert">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#2f7d32" />
+    <meta name="theme-color" content="#ffc98a" />
     <meta name="description" content="One tap to plant a focus tree. Watch your month turn from desert to jungle." />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -12,10 +12,53 @@
   <body>
     <canvas id="world" aria-label="Your month's landscape in first person. Click or drag to look around; walk with W A S D or the arrow keys."></canvas>
     <div id="joystick" class="joystick" aria-hidden="true"><div class="knob"></div></div>
-    <button id="overview" class="chip overview-btn" type="button" aria-pressed="false">Overview</button>
+    <button id="overview" class="chip overview-btn" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 6.2 8.6 3.4v14.4L2 20.6z" fill="#ffb562" />
+        <path d="M8.6 3.4 15.4 6.2v14.4L8.6 17.8z" fill="#8bd66a" />
+        <path d="M15.4 6.2 22 3.4v14.4l-6.6 2.8z" fill="#55c3dc" />
+      </svg>
+      <span id="overview-text">Overview</span>
+    </button>
     <p id="look-hint" class="look-hint" aria-live="polite"></p>
 
     <header class="hud">
+      <div class="badge" id="badge" aria-hidden="true">
+        <svg class="i-desert" viewBox="0 0 48 48">
+          <circle cx="34" cy="14" r="7" fill="#fff0a8" />
+          <path d="M2 40c9-9 30-9 44 0v4H2z" fill="#ffe0a0" />
+          <path d="M20 40V14a5 5 0 0 1 10 0v26z" fill="#4fae74" />
+          <path d="M22 30h-5a7 7 0 0 1-7-7v-2a3 3 0 0 1 6 0v2q0 1 1 1h5zM28 26h4q1 0 1-1v-5a3 3 0 0 1 6 0v5a7 7 0 0 1-7 7h-4z" fill="#3f9a68" />
+          <circle cx="25" cy="9" r="3.4" fill="#ff86a8" />
+        </svg>
+        <svg class="i-spring" viewBox="0 0 48 48">
+          <path d="M23 46c-1-8-1-13 1-19" fill="none" stroke="#4d9c48" stroke-width="4" stroke-linecap="round" />
+          <path d="M23 39c-9 1-13-3-14-9 8-1 13 2 14 9zM24 42c1-8 6-11 14-10 0 7-5 11-14 10z" fill="#72cc55" />
+          <g fill="#fff4f8">
+            <circle cx="24" cy="8" r="6" /><circle cx="32.500" cy="14.200" r="6" /><circle cx="29.300" cy="24" r="6" /><circle cx="18.700" cy="24" r="6" /><circle cx="15.500" cy="14.200" r="6" />
+          </g>
+          <circle cx="24" cy="17" r="5" fill="#ffcb45" />
+        </svg>
+        <svg class="i-oasis" viewBox="0 0 48 48">
+          <ellipse cx="25" cy="40" rx="21" ry="6.500" fill="#c9f6f0" />
+          <ellipse cx="25" cy="41" rx="15" ry="3.800" fill="#5bd3e0" />
+          <path d="M21 39c0-9 1-15 4-22l4 1c-3 7-4 13-3 21z" fill="#a9683f" />
+          <path d="M27 18C20 9 11 9 5 16c8-2 15-1 22 2zM27 18C28 7 36 3 44 6c-8 2-13 6-17 12zM27 18c9-4 16-1 18 8-5-6-11-8-18-8zM27 18c-9-1-15 4-15 13 4-7 8-11 15-13z" fill="#4fb957" />
+          <circle cx="25" cy="20" r="2.600" fill="#7a4630" /><circle cx="29.500" cy="20.500" r="2.600" fill="#8f5738" />
+        </svg>
+        <svg class="i-woodland" viewBox="0 0 48 48">
+          <path d="M21 45c1-6 1-10 0-16h7c-1 6-1 10 1 16z" fill="#8d5540" />
+          <circle cx="14" cy="22" r="10" fill="#e9823c" /><circle cx="34" cy="22" r="10" fill="#e9823c" />
+          <circle cx="24" cy="15" r="12" fill="#ffb84a" />
+          <circle cx="24" cy="25" r="9" fill="#f59a3f" />
+          <path d="M17 13a8 8 0 0 1 7-5" fill="none" stroke="#ffe3a0" stroke-width="3" stroke-linecap="round" />
+        </svg>
+        <svg class="i-jungle" viewBox="0 0 48 48">
+          <path d="M24 46C6 38 4 20 9 6c18 3 28 18 15 40z" fill="#8be56c" />
+          <path d="M24 46C17 30 22 12 40 8c6 15 0 32-16 38z" fill="#46b85c" />
+          <path d="M24 45C23 32 27 22 35 15M22 38C20 27 16 18 12 11" fill="none" stroke="#e8ffc4" stroke-width="2.200" stroke-linecap="round" />
+        </svg>
+      </div>
       <div class="brand">BloomTap</div>
       <div class="month">
         <span id="stage">Desert</span>
@@ -23,23 +66,32 @@
       </div>
       <div class="bar" role="progressbar" aria-label="Monthly goal" aria-valuemin="0" aria-valuemax="100">
         <div id="bar-fill"></div>
+        <div class="marks" id="marks"></div>
       </div>
     </header>
 
     <section class="panel">
       <div class="dock">
         <button id="plant" class="plant" type="button">
-          <svg class="sprout" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 21v-8.5" />
-            <path d="M12 13.5c0-3.6-2.6-6.2-7-6.5 0 4 2.6 6.5 7 6.5z" />
-            <path d="M12 11c0-3.8 2.5-6.5 7-7 0 4.3-2.6 7-7 7z" />
+          <svg class="sprout" viewBox="0 0 44 44" aria-hidden="true">
+            <path d="M8 36c4-7 24-7 28 0 0 3-28 3-28 0z" fill="#8a5038" />
+            <path d="M22 34c-1-7-1-11 0-16" fill="none" stroke="#2f8a44" stroke-width="4" stroke-linecap="round" />
+            <path d="M22 22C12 23 6 18 5 8c11 0 17 5 17 14z" fill="#f2ffcf" />
+            <path d="M22 19C22 9 28 4 39 4c0 11-6 16-17 15z" fill="#fffef0" />
+            <path d="M21 20C17 16 13 13 9 11M23 17c4-4 8-7 12-9" fill="none" stroke="#8fd866" stroke-width="2" stroke-linecap="round" />
           </svg>
           <span class="plant-text">
             <span id="plant-main">Plant</span>
             <span id="plant-sub">25 min</span>
           </span>
         </button>
-        <button id="settings" class="chip" type="button">Settings</button>
+        <button id="settings" class="chip" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16M4 17h16" stroke="#b9774c" stroke-width="3.600" stroke-linecap="round" />
+            <circle cx="9" cy="7" r="4" fill="#ff9d5c" /><circle cx="15.500" cy="17" r="4" fill="#55c3dc" />
+          </svg>
+          Settings
+        </button>
         <button id="give-up" class="chip give-up" type="button" hidden>Give up</button>
       </div>
       <p class="hint" id="hint">Tap to plant. Hold for settings.</p>

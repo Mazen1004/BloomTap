@@ -172,7 +172,7 @@ export function flower(v: number): THREE.BufferGeometry {
     const top = stem(0, 0, 0.3, 0.02, 0);
     for (let k = 0; k < 5; k++) {
       const r = 0.07 * (1 - k * 0.15);
-      m.add(ico(1), place(top.clone().add(V(0.004 * k, -0.04 + k * 0.072, 0)), [0, k * 0.8, 0], V(r, 0.05, r)), (_, n) => grad(0.45 + 0.1 * k + 0.3 * n.y), { kind: KIND.petal, sway: 0.13 + k * 0.03 });
+      m.add(new THREE.SphereGeometry(1, 6, 4), place(top.clone().add(V(0.004 * k, -0.04 + k * 0.072, 0)), [0, k * 0.8, 0], V(r, 0.05, r)), (_, n) => grad(0.45 + 0.1 * k + 0.3 * n.y), { kind: KIND.petal, sway: 0.13 + k * 0.03 });
     }
     for (let i = 0; i < 3; i++) blade(m, V(0, 0, 0), i * 2.1, 0.2, 0.07, 0.9, 0.5, { kind: KIND.stalk, rows: 3, sway: 0.06 });
   }

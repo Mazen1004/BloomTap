@@ -189,7 +189,7 @@ function steppingStones(f: Field): Model {
     const n = V(f.heightAt(x - e, z) - f.heightAt(x + e, z), 2 * e, f.heightAt(x, z - e) - f.heightAt(x, z + e)).normalize();
     const M = new THREE.Matrix4().compose(V(x, y + 0.01, z), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), n).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), rnd() * 6)), V(s * 1.15, 0.09, s * 0.92));
     const k = rnd();
-    m.add(ico(3), M, (_, nn) => hex('#b9a3a8').lerp(hex('#fff0dc'), THREE.MathUtils.clamp(nn.y * 0.75 + 0.1 + k * 0.15, 0, 1)), { ao: (p) => THREE.MathUtils.clamp(0.7 + (p.y - y) * 5, 0, 1) });
+    m.add(ico(2), M, (_, nn) => hex('#b9a3a8').lerp(hex('#fff0dc'), THREE.MathUtils.clamp(nn.y * 0.75 + 0.1 + k * 0.15, 0, 1)), { ao: (p) => THREE.MathUtils.clamp(0.7 + (p.y - y) * 5, 0, 1) });
   }
   return m;
 }
@@ -351,7 +351,7 @@ function archVines(y: number): Model {
   const rnd = mulberry32(91);
   const root = place(V(ARCH.x, y, ARCH.z), [0, ARCH.yaw, 0]);
   const R = 2.06;
-  const leafAt = (p: THREE.Vector3, size: number, bloom: boolean) => m.add(ico(1), place(p.applyMatrix4(root), [rnd() * 0.9, rnd() * 6, rnd() * 0.9], V(size, size * 0.28, size * 0.75)), (_, n) => grad(0.35 + 0.5 * Math.max(0, n.y) + rnd() * 0.1), { kind: bloom ? KIND.bloom : KIND.tall, sway: 0.02 });
+  const leafAt = (p: THREE.Vector3, size: number, bloom: boolean) => m.add(ico(0), place(p.applyMatrix4(root), [rnd() * 0.9, rnd() * 6, rnd() * 0.9], V(size, size * 0.28, size * 0.75)), (_, n) => grad(0.35 + 0.5 * Math.max(0, n.y) + rnd() * 0.1), { kind: bloom ? KIND.bloom : KIND.tall, sway: 0.02 });
   for (let i = 0; i < 150; i++) {
     const a = Math.PI * (0.06 + 0.9 * rnd());
     const r = R + (rnd() - 0.5) * 0.34;

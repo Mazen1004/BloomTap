@@ -10,7 +10,7 @@ import type { FrameContext, System } from './World';
 
 /** Compass directions, degrees clockwise from north (the way the start view looks). */
 const LIGHT_AZIMUTH = 112;
-const DISC_AZIMUTH = 33;
+const DISC_AZIMUTH = 21;
 
 function direction(azimuth: number, elevation: number, out: THREE.Vector3): THREE.Vector3 {
   const a = THREE.MathUtils.degToRad(azimuth);
@@ -114,8 +114,8 @@ function cloudGeometry(seed: number, detail: number): THREE.BufferGeometry {
 const CLOUDS: [number, number, number, number, number][] = [
   [-27, 330, 92, 1.25, 0.2],
   [-6, 430, 74, 1.0, -0.1],
-  [12, 380, 128, 1.15, 0.1],
-  [47, 360, 96, 1.2, -0.3],
+  [5, 380, 118, 0.95, 0.1],
+  [40, 360, 104, 1.2, -0.3],
   [-52, 380, 124, 1.3, 0.2],
   [75, 400, 110, 1.1, 0],
   [105, 350, 84, 1.3, 0.3],
@@ -158,7 +158,7 @@ export class SkySystem implements System {
     const mat = fxMaterial({ transparent: false, depthWrite: true, side: THREE.FrontSide, vertex: CLOUD_VERT, fragment: CLOUD_FRAG });
     for (let v = 0; v < 3; v++) {
       const list = CLOUDS.filter((_, i) => i % 3 === v);
-      const mesh = new THREE.InstancedMesh(cloudGeometry(40 + v * 7, t.tier === 'low' ? 2 : 4), mat, list.length);
+      const mesh = new THREE.InstancedMesh(cloudGeometry(40 + v * 7, t.tier === 'low' ? 2 : 3), mat, list.length);
       list.forEach(([az, d, h, s, turn], i) => {
         const a = THREE.MathUtils.degToRad(az);
         mesh.setMatrixAt(i, new THREE.Matrix4().compose(V(Math.sin(a) * d, h, -Math.cos(a) * d), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a + turn, 0)), V(s * 1.35, s, s)));
@@ -190,7 +190,7 @@ export class SkySystem implements System {
 
   setState() {
     direction(LIGHT_AZIMUTH, mood.elevation, shared.uSunDir.value);
-    direction(DISC_AZIMUTH, mood.elevation * 0.34 + 6, shared.uSunDisc.value);
+    direction(DISC_AZIMUTH, mood.elevation * 0.2 + 9.5, shared.uSunDisc.value);
     shared.uHaze.value = mood.haze;
   }
 

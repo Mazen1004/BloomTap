@@ -497,7 +497,7 @@ export class World {
       return;
     }
     const f = this.flight;
-    f.angle += dt * 0.035;
+    if (!this.reducedMotion) f.angle += dt * 0.035;
     const orbit = new THREE.Vector3(Math.sin(f.angle) * 66, 46, Math.cos(f.angle) * 66);
     const orbitQ = new THREE.Quaternion().setFromRotationMatrix(
       new THREE.Matrix4().lookAt(orbit, new THREE.Vector3(0, 0, -3), new THREE.Vector3(0, 1, 0)),

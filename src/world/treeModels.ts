@@ -160,7 +160,7 @@ function fromPlan(plan: Plan, seed: number): TreeModel {
         aoAt: (t) => (main ? 0.55 + 0.45 * Math.min(1, t * 5) : 0.9 - 0.3 * t),
       }, far ? undefined : lobes);
     }
-    crown(body, far ? null : shell, plan.puffs, { kind: plan.kind, seed, detail: far ? 2 : 3, leaves: plan.leaves, leafSize: plan.leafSize, sway: 0.1 });
+    crown(body, far ? body : shell, plan.puffs, { kind: plan.kind, seed, detail: far ? 1 : 3, leaves: far ? plan.leaves * 0.34 : plan.leaves, leafSize: plan.leafSize * (far ? 1.7 : 1), sway: 0.1 });
     if (!far && plan.vines) vines(body, plan, seed);
     return { body, shell };
   };
@@ -274,7 +274,7 @@ function tall(v: number): TreeModel {
         leaves: 1.25,
         vines: 7,
         limbs: [[trunk, 0.66, 0.26], [curve(trunk[3], V(3.3, 8.3, 0.8), 0.5), 0.26, 0.12], [curve(trunk[3], V(-3.0, 8.0, -1.0), 0.4), 0.26, 0.12], [curve(V(0, 8.5, 0), V(0.6, 10.2, 2.8), 0.4), 0.2, 0.1], [curve(V(0, 8.5, 0), V(-0.6, 10.0, -2.8), 0.4), 0.2, 0.1]],
-        puffs: [puff(3.6, 8.9, 0.9, 2.2, 1.15), puff(-3.4, 8.6, -1.1, 2.3, 1.15), puff(0.7, 10.9, 2.7, 2.2, 1.2), puff(-0.7, 10.7, -2.7, 2.2, 1.2), puff(0, 12.0, 0, 3.0, 1.6), puff(1.5, 12.6, -0.5, 1.7, 1.1), puff(-1.4, 12.5, 0.7, 1.6, 1.0)],
+        puffs: [puff(3.5, 9.0, 0.9, 2.2, 1.55), puff(-3.3, 8.7, -1.1, 2.3, 1.55), puff(0.8, 10.8, 2.6, 2.3, 1.7), puff(-0.7, 10.6, -2.6, 2.3, 1.7), puff(0, 12.1, 0, 2.9, 2.2), puff(1.9, 12.4, -0.6, 1.8, 1.5), puff(-1.8, 12.3, 0.8, 1.8, 1.5), puff(0.3, 13.9, 0.1, 1.5, 1.2)],
       },
       21,
     );
@@ -291,7 +291,7 @@ function tall(v: number): TreeModel {
         leaves: 1.25,
         vines: 9,
         limbs: [[trunk, 0.6, 0.34], [curve(trunk[3], V(3.4, 9.4, 1.0), 0.6, 6), 0.28, 0.12], [curve(trunk[3], V(-3.2, 9.6, -0.5), 0.6, 6), 0.28, 0.12], [curve(trunk[3], V(0.3, 9.9, -3.2), 0.5, 6), 0.24, 0.1], [curve(trunk[3], V(-0.3, 9.7, 3.1), 0.5, 6), 0.24, 0.1]],
-        puffs: [puff(0, 10.7, 0, 3.1, 1.5), puff(3.6, 10.0, 1.0, 2.1, 1.1), puff(-3.5, 10.1, -0.6, 2.2, 1.15), puff(0.4, 10.2, -3.4, 2.1, 1.1), puff(-0.4, 10.1, 3.3, 2.1, 1.1), puff(1.5, 11.6, -0.8, 1.7, 0.95), puff(-1.3, 11.7, 0.9, 1.7, 0.95)],
+        puffs: [puff(0, 10.9, 0, 3.0, 2.0), puff(3.5, 10.0, 1.0, 2.2, 1.55), puff(-3.4, 10.1, -0.6, 2.3, 1.6), puff(0.4, 10.2, -3.3, 2.2, 1.55), puff(-0.4, 10.1, 3.2, 2.2, 1.55), puff(1.6, 12.2, -0.8, 1.8, 1.4), puff(-1.4, 12.3, 0.9, 1.8, 1.4)],
       },
       22,
     );
@@ -307,7 +307,7 @@ function tall(v: number): TreeModel {
       leaves: 1.5,
       vines: 4,
       limbs: [[trunk, 0.44, 0.18], [curve(V(0.2, 5.8, 0), V(2.0, 6.9, 0.5), 0.3), 0.17, 0.08], [curve(V(0.1, 7.4, 0), V(-1.7, 8.6, -0.4), 0.3), 0.16, 0.08]],
-      puffs: [puff(2.2, 7.3, 0.5, 1.5, 0.85), puff(-1.9, 9.1, -0.4, 1.6, 0.9), puff(0.3, 10.2, 0.9, 1.9, 1.05), puff(-0.1, 11.6, -0.2, 2.1, 1.25), puff(0.1, 13.0, 0, 1.3, 1.05)],
+      puffs: [puff(2.1, 7.4, 0.5, 1.5, 1.15), puff(-1.9, 9.1, -0.4, 1.7, 1.25), puff(0.9, 10.0, 0.9, 1.9, 1.4), puff(-0.3, 11.6, -0.3, 2.1, 1.7), puff(0.2, 13.2, 0, 1.45, 1.35)],
     },
     23,
   );

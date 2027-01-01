@@ -53,9 +53,9 @@ void main() {
   // Drifting light patterns.
   float w = bt_noise(q * 0.9 + t * 0.15);
   float ce = cells(q * vec2(0.85, 1.15) + w * 1.5, t * 0.7);
-  float line = 1.0 - smoothstep(0.02, 0.12, ce);
+  float line = 1.0 - smoothstep(0.02, 0.17, ce);
   float dist = length(vW2 - cameraPosition);
-  c = mix(c, mix(cWaterShallow, cFoam, 0.45), line * smoothstep(0.3, 0.7, bt_noise(q * 0.5 + 3.0)) * 0.34 * (1.0 - smoothstep(14.0, 40.0, dist) * 0.7));
+  c = mix(c, mix(cWaterShallow, cFoam, 0.45), line * smoothstep(0.3, 0.7, bt_noise(q * 0.5 + 3.0)) * mix(0.34, 0.12, shape) * (1.0 - smoothstep(14.0, 40.0, dist) * 0.7));
   // The sky, more at a glance.
   vec3 V = normalize(cameraPosition - vW2);
   vec3 N = normalize(vec3((bt_noise(q * 1.6 + t * 0.5) - 0.5) * 0.14, 1.0, (bt_noise(q * 1.6 - t * 0.45 + 7.0) - 0.5) * 0.14));

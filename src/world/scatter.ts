@@ -10,7 +10,7 @@ import { poolEdge } from '../terrain';
 import type { Obstacle } from './controls';
 import type { Field } from './field';
 import { V } from './geo';
-import { Instances } from './instances';
+import { Instances, ViewCone } from './instances';
 import { FLOWERS } from './palette';
 import { agave, bigLeaf, bush, cactus, dryTuft, fern, flower, mushrooms, reeds, rocks, tallGrass } from './plants';
 import { toonMaterial } from './toon';
@@ -124,7 +124,7 @@ export class Scatter implements System {
   private layers: Layer[];
   private tier!: TierSettings;
   private last = new THREE.Vector2(1e9, 0);
-  private lastYaw = 0;
+  private view = new ViewCone();
   private ctx: StateContext | null = null;
 
   constructor(scene: THREE.Scene) {
@@ -138,6 +138,8 @@ export class Scatter implements System {
 
   setTier(t: TierSettings) {
     this.tier = t;
+    // Small plants keep only their painted contact shade on the low tier.
+    for (const l of this.layers) l.inst.mesh.castShadow = l.s.cast && (t.tier !== 'low' || !!l.s.always);
     if (this.ctx) this.setState(this.ctx);
   }
 
@@ -181,16 +183,9 @@ export class Scatter implements System {
   update(ctx: FrameContext) {
     const air = ctx.mode !== 'walk';
     const c = air ? { x: 0, z: 0 } : ctx.player;
-    const dir = ctx.camera.getWorldDirection(V());
-    const yaw = Math.atan2(dir.x, dir.z);
-    const turned = Math.abs(Math.atan2(Math.sin(yaw - this.lastYaw), Math.cos(yaw - this.lastYaw)));
-    if (Math.hypot(c.x - this.last.x, c.z - this.last.y) < 2.5 && (air || turned < 0.3)) return;
+    if (Math.hypot(c.x - this.last.x, c.z - this.last.y) < 2.5 && (air || !this.view.turned(ctx.camera))) return;
     this.last.set(c.x, c.z);
-    this.lastYaw = yaw;
-    // Half the view plus room to turn before the next refill.
-    const half = Math.atan(Math.tan((ctx.camera.fov * Math.PI) / 360) * ctx.camera.aspect) + 0.5;
-    const behind = Math.cos(Math.min(Math.PI, half));
-    const fl = Math.hypot(dir.x, dir.z) || 1;
+    this.view.set(ctx.camera);
     for (const l of this.layers) {
       l.inst.clear();
       // From the air only what reads at that size.
@@ -198,8 +193,8 @@ export class Scatter implements System {
       for (const it of l.items) {
         const d = Math.hypot(it.x - c.x, it.z - c.z);
         if (d > range) continue;
-        // Out of sight behind the player, and no shadow to miss.
-        if (!air && !l.s.cast && d > 5 && Math.abs(dir.y) < 0.75 && ((it.x - c.x) * dir.x + (it.z - c.z) * dir.z) / (d * fl) < behind) continue;
+        // Out of sight behind the player; casters stay a little longer for their shadow.
+        if (!air && d > (l.s.cast ? 15 : 5) && this.view.behind(it.x - c.x, it.z - c.z, d)) continue;
         // Ease down to nothing at the edge of the range.
         const k = smoothstep(range, range * 0.82, d);
         l.inst.add(V(it.x, it.y - 0.02, it.z), it.b * 50, it.scale * k, it.tint);

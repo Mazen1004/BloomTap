@@ -1,5 +1,5 @@
 import './style.css';
-import { formatClock, progress, remainingMs, stageFor, treesThisMonth, type Session } from './logic';
+import { STAGE_STARTS, formatClock, progress, remainingMs, stageFor, treesThisMonth, type Session } from './logic';
 import { exportState, loadState, saveState } from './storage';
 import { World } from './world/World';
 
@@ -20,8 +20,18 @@ const toastEl = $('toast');
 const dialog = $<HTMLDialogElement>('settings-dialog');
 const form = $<HTMLFormElement>('settings-form');
 
+const badge = $('badge');
+const overviewText = $('overview-text');
 const overviewBtn = $<HTMLButtonElement>('overview');
 const lookHint = $('look-hint');
+
+// A knob on the progress bar where each new land begins.
+const marks = STAGE_STARTS.map((at) => {
+  const el = document.createElement('i');
+  el.style.left = `${at * 100}%`;
+  $('marks').append(el);
+  return { at, el };
+});
 
 const params = new URLSearchParams(location.search);
 let state = loadState();
@@ -64,7 +74,15 @@ function render(animateNewest = false) {
   const count = preview === null ? treesThisMonth(state.sessions, now).length : Math.round(goal * preview);
   const p = progress(count, goal);
 
-  stageEl.textContent = stageFor(p);
+  const stage = stageFor(p);
+  stageEl.textContent = stage;
+  if (document.documentElement.dataset.stage !== stage) {
+    document.documentElement.dataset.stage = stage;
+    badge.classList.remove('pop');
+    void badge.offsetWidth; // restart the animation
+    badge.classList.add('pop');
+  }
+  marks.forEach((m) => m.el.classList.toggle('on', p >= m.at));
   countEl.textContent = `${count} / ${goal} trees`;
   barFill.style.width = `${p * 100}%`;
   bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
@@ -223,7 +241,7 @@ lookHint.textContent = walkHint;
 overviewBtn.addEventListener('click', () => world.toggleOverview());
 world.onModeChange = (mode) => {
   const up = mode === 'overview';
-  overviewBtn.textContent = up ? 'Walk' : 'Overview';
+  overviewText.textContent = up ? 'Walk' : 'Overview';
   overviewBtn.setAttribute('aria-pressed', String(up));
   overviewBtn.disabled = mode === 'flying';
   document.body.classList.toggle('overview', mode !== 'walk');

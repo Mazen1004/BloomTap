@@ -190,7 +190,7 @@ export class Grass implements System {
     this.dir.normalize();
     this.tiles.forEach((t, i) => {
       // Lean the tile toward what the camera sees.
-      const ahead = walk ? t.spec.size * 0.24 : 0;
+      const ahead = walk ? t.spec.size * 0.3 : 0;
       if (walk) t.uniforms.uCentre.value.set(ctx.player.x + this.dir.x * ahead, ctx.player.z + this.dir.z * ahead);
       else t.uniforms.uCentre.value.set(0, 0);
       // From high up only the widest tile matters.

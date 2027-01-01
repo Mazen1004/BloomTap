@@ -29,11 +29,15 @@ export function progress(treeCount: number, goal: number): number {
   return Math.min(1, Math.max(0, treeCount / goal));
 }
 
+/** Progress at which Oasis, Woodland and Jungle begin. */
+export const STAGE_STARTS = [0.15, 0.4, 0.75] as const;
+
 export function stageFor(p: number): Stage {
   if (p <= 0) return 'Desert';
-  if (p < 0.15) return 'Spring';
-  if (p < 0.4) return 'Oasis';
-  if (p < 0.75) return 'Woodland';
+  const [oasis, woodland, jungle] = STAGE_STARTS;
+  if (p < oasis) return 'Spring';
+  if (p < woodland) return 'Oasis';
+  if (p < jungle) return 'Woodland';
   return 'Jungle';
 }
 

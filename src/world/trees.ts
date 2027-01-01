@@ -8,7 +8,7 @@ import { TREE_VARIANTS, WORLD_HALF, mulberry32, nearestOnStream, type TreeKind, 
 import type { TierSettings } from '../quality';
 import type { Occluder } from './field';
 import { V } from './geo';
-import { Instances } from './instances';
+import { Instances, ViewCone } from './instances';
 import { toonMaterial } from './toon';
 import { buildTree, oldTree, saplingBed, saplingModel, type TreeModel } from './treeModels';
 import type { FrameContext, StateContext, System } from './World';
@@ -50,6 +50,7 @@ export class Trees implements System {
   private trees: Tree[] = [];
   private tier!: TierSettings;
   private last = new THREE.Vector2(1e9, 0);
+  private view = new ViewCone();
   private old: THREE.Group = new THREE.Group();
   private oldKey = '';
   private newest: { tree: Tree; t: number; body: Instances; shell: Instances } | null = null;
@@ -164,7 +165,7 @@ export class Trees implements System {
       made++;
     }
     // Forested hills beyond the map, in groves.
-    const ring = Math.round((smoothstep(0.12, 0.35, p) * 60 + smoothstep(0.4, 1, p) * 260) * (0.5 + 0.5 * keep));
+    const ring = Math.round((smoothstep(0.12, 0.35, p) * 60 + smoothstep(0.4, 1, p) * 260) * keep);
     for (let i = 0, tries = 0; i < ring && tries < 3000; tries++) {
       const a = rnd() * Math.PI * 2;
       const r = 64 + rnd() * rnd() * 130;
@@ -294,18 +295,22 @@ export class Trees implements System {
     this.updateSapling(ctx);
     const c = ctx.mode === 'walk' ? ctx.player : ctx.camera.position;
     const k = ctx.mode === 'walk' ? 0 : 1;
-    if (Math.hypot(c.x - this.last.x, c.z - this.last.y) < 3 + k * 30) return;
+    if (Math.hypot(c.x - this.last.x, c.z - this.last.y) < 3 + k * 30 && (k || !this.view.turned(ctx.camera))) return;
     this.last.set(c.x, c.z);
+    this.view.set(ctx.camera);
     for (const b of this.batches.values()) for (const i of [b.body, b.shell, b.far]) i.clear();
     const near = ctx.mode === 'walk' ? this.tier.treeNear : 1e3;
     for (const t of this.trees) {
       const b = this.batches.get(t.key)!;
       const d = Math.hypot(t.x - c.x, t.z - c.z);
       const at = V(t.x, t.y - 0.05, t.z);
+      // Behind the player only a shadow could matter, and only nearby.
+      const hidden = !k && d > 9 && this.view.behind(t.x - c.x, t.z - c.z, d);
+      if (hidden && (t.far || d > near * 0.8)) continue;
       if (!t.far && d < near) {
         b.body.add(at, t.rot, t.scale, t.tint);
         // From the air the smooth bodies are enough on lower tiers.
-        if (ctx.mode === 'walk' || this.tier.tier === 'high') b.shell.add(at, t.rot, t.scale, t.tint);
+        if (!hidden && (ctx.mode === 'walk' || this.tier.tier === 'high')) b.shell.add(at, t.rot, t.scale, t.tint);
       } else {
         b.far.add(at, t.rot, t.scale, t.tint);
       }

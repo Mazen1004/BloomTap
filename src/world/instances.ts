@@ -69,3 +69,38 @@ export class Instances {
     this.mesh.dispose();
   }
 }
+
+/**
+ * The slice of land the player can see or could turn to before the next
+ * refill. Saves drawing what stands behind them.
+ */
+export class ViewCone {
+  private x = 0;
+  private z = -1;
+  private edge = -1;
+  private dir = new THREE.Vector3();
+
+  private read(camera: THREE.PerspectiveCamera): number {
+    camera.getWorldDirection(this.dir);
+    return Math.hypot(this.dir.x, this.dir.z) || 1;
+  }
+
+  /** Has the view turned far enough to need a refill? */
+  turned(camera: THREE.PerspectiveCamera): boolean {
+    const l = this.read(camera);
+    return (this.dir.x * this.x + this.dir.z * this.z) / l < 0.955 || Math.abs(this.dir.y) > 0.6 !== this.edge < -1;
+  }
+
+  set(camera: THREE.PerspectiveCamera) {
+    const l = this.read(camera);
+    this.x = this.dir.x / l;
+    this.z = this.dir.z / l;
+    const half = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) + 0.5;
+    // Looking steeply up or down shows land all around.
+    this.edge = Math.abs(this.dir.y) > 0.6 ? -2 : Math.cos(Math.min(Math.PI, half));
+  }
+
+  behind(dx: number, dz: number, distance: number): boolean {
+    return (dx * this.x + dz * this.z) / distance < this.edge;
+  }
+}
