@@ -393,6 +393,8 @@ export class World {
 
   setCam(x: number, z: number, yawDeg: number, pitchDeg: number) {
     if (this.mode !== 'walk') this.setMode('walk');
+    this.director.release();
+    this.controls.frozen = false;
     this.controls.set(x, z, yawDeg, pitchDeg);
     this.kick();
   }
@@ -471,6 +473,7 @@ export class World {
   private startGrow(tree: TreePlacement) {
     shared.uGrow.value.set(tree.x, tree.z, 0, 1);
     this.grow = { t: 0, tree, wait: 0.25, hold: 4.4 };
+    this.watching = true;
     const hero = this.trees?.hero;
     if (!hero || this.mode !== 'walk') return;
     const stage = this.stage();
@@ -487,9 +490,17 @@ export class World {
 
   /** Any input takes the player straight back. */
   private comeBack = () => {
-    if (!this.director.away || this.director.homeward) return;
-    this.fly(null, 0.5);
+    this.watching = false;
+    this.goHome(0.5);
   };
+  /** False once the player has moved since the reward began. */
+  private watching = false;
+
+  /** Back to the player, and let what ducked stand up again. */
+  private goHome(seconds: number) {
+    if (!this.director.away) this.director.letGo();
+    else if (!this.director.homeward) this.fly(null, seconds);
+  }
 
   /** The beat where it pops out of the ground. */
   private popTree(tree: TreePlacement) {
@@ -510,8 +521,7 @@ export class World {
     if (before < g.wait + g.hold && g.t >= g.wait + g.hold) {
       if (this.pendingMoment) this.startMoment();
       else {
-        this.fly(null, 1.6);
-        this.director.letGo();
+        this.goHome(1.6);
         this.props?.pop(0.9);
       }
     }
@@ -531,9 +541,9 @@ export class World {
     if (m.final) this.finale?.start();
     const view = this.props?.vista(m.stage, m.final);
     // Only if the player is still watching.
-    if (this.director.away && !this.director.homeward && view) {
+    if (this.watching && this.mode === 'walk' && view) {
       this.fly(planView(view.eye, view.target, view.radius, this.camera, this.stage()), 1.7);
-    } else if (this.mode === 'walk' && !view) this.director.letGo();
+    }
   }
 
   private updateMoment(dt: number) {
@@ -563,8 +573,7 @@ export class World {
       setPalette(p);
       this.sky.setState();
       this.moment = null;
-      this.fly(null, 1.8);
-      this.director.letGo();
+      this.goHome(1.8);
     }
   }
 

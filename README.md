@@ -28,8 +28,9 @@ npm run build    # type-check and build to dist/
 - **Walk**: on a computer, click the land to look around (Pointer Lock), walk with WASD or the arrow keys, hold Shift to run, Esc to let go of the mouse. Dragging with the mouse also looks. On a phone, drag to look and use the stick at the bottom left.
 - **Overview**: flies up to a slowly circling bird's-eye view and back.
 - While a session runs, a sapling grows in a small bed in front of you.
-- When it finishes, the new tree springs out of the ground with a burst of leaves and sparkles, and a ring of fresh grass and flowers rolls out from its foot; if it's out of view, the camera turns toward it.
-- With "reduce motion" on in your system settings there are no bursts, squash, sweeping turns or overview flight.
+- When it finishes, the new tree springs out of the ground with a burst of leaves and sparkles, and a ring of fresh grass and flowers rolls out from its foot. If it can't be seen well from where you stand, the camera steps over to a clear spot for a few seconds and then brings you back. Any key, drag or the stick brings you back at once.
+- The first tree of a new stage also gets a moment of its own: the stage's name goes up, its colours sweep over the land and a new landmark arrives (lanterns, the bridge, the seed of light). Reaching the month's goal is the biggest one. The Plant button works throughout.
+- With "reduce motion" on in your system settings there are no bursts, squash, colour waves or flights: the camera cuts instead of travelling, and a new stage's colours and name fade in.
 
 URL parameters (handy for testing):
 
@@ -56,17 +57,18 @@ The world (`src/world/`):
 
 - `World.ts`: scene, render loop, overview flight, the planting moment, tier step-down. Rendering pauses when the tab is hidden or the settings dialog is open, and drops to about 30 fps after 20 s without input.
 - `controls.ts`: first-person walking at eye height 1.7 m; follows the land and the bridge, wades shallow water, slides around trunks and stones.
-- `palette.ts`: the one place colours live. Five stages of colour keys, blended by progress and handed to every shader as uniforms.
+- `palette.ts`: the one place colours live. Five stages of colour keys, blended by progress (with a jump on each stage's first day, see `stageLook` in `logic.ts`) and handed to every shader as uniforms. Colours of living things come as an old and a new one, so a stage can sweep over the land as a wave.
+- `reward.ts`: the camera work when a tree is planted. Pure geometry: it tries a few hundred spots round the new tree, scores what would hide it, and picks the clearest; plants still in the way duck into the ground until the camera leaves.
 - `toon.ts`: the one shared material. Light is a soft step between a warm sun colour and a tinted shade colour (never black), with a rim, contact shade, smooth shadows and haze in the sky's own colour. Also the shared GLSL for noise, wind and the baked field.
 - `geo.ts`, `instances.ts`: a small model builder (tubes, puffs, rounded boxes, cut rocks, leaf shells) and a wrapper for instancing.
 - `field.ts`: bakes height, life, water, path and contact shade into two textures that the ground, grass and effects all read, so they agree everywhere.
 - `ground.ts`, `grass.ts`: painted land, and GPU-instanced grass whose roots take the ground's colour and light, with gusts rolling over it in waves.
 - `treeModels.ts`, `trees.ts`: palms, broadleafs and giants, three silhouettes each, plus the Old Tree and the sapling; instanced, with a light far model.
 - `plants.ts`, `scatter.ts`: cacti, agaves, rocks, flowers, bushes, ferns, reeds and mushrooms, and the rules for where each grows.
-- `water.ts`: pool, stream and waterfall with stepped depth colours, a breathing foam line, glints and lily pads.
+- `water.ts`: pool, stream and waterfall with stepped depth colours, a breathing foam line, glints, mist and lily pads.
 - `props.ts`: the spring rock, arch, well and signpost, and the rewards that arrive with progress.
 - `sky.ts`, `horizon.ts`: gradient sky, sun, modelled clouds, the one shadow-casting light; mesas and two layers of far hills.
-- `life.ts`, `fx.ts`: birds, butterflies, fireflies, petals, sunbeams, ducks, a frog, a fish and an old tortoise whose shell greens with the month; the planting burst.
+- `life.ts`, `fx.ts`: birds, butterflies, fireflies, petals, sunbeams, ducks, a frog, a fish and an old tortoise whose shell greens with the month; the planting burst, and the rainbow and petals at the end of the month.
 
 The HUD (`index.html`, `src/style.css`) takes its accent colour from the stage.
 

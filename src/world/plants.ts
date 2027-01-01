@@ -169,15 +169,15 @@ export function bush(v: number, far = false): THREE.BufferGeometry {
         if (disc > 0) t = Math.max(t, (-b + Math.sqrt(disc)) / a);
       }
       if (t <= 0) continue;
-      const at = V(0, 0.34, 0).addScaledVector(u, t + 0.045);
+      const at = V(0, 0.34, 0).addScaledVector(u, t + (far ? 0.045 : 0.03));
       const n = u.clone().lerp(V(0, 1, 0), 0.25).normalize();
       const side = V().crossVectors(n, V(0.3, 0.2, 1)).normalize();
       const up = V().crossVectors(side, n);
       for (let k = 0; k < (far ? 1 : 3); k++) {
         const a = k * 2.094 + i;
-        const size = far ? 0.13 : 0.07 + rnd() * 0.02;
+        const size = far ? 0.115 : 0.052 + rnd() * 0.014;
         const c = at.clone();
-        if (!far) c.addScaledVector(side, Math.cos(a) * 0.075).addScaledVector(up, Math.sin(a) * 0.075);
+        if (!far) c.addScaledVector(side, Math.cos(a) * 0.056).addScaledVector(up, Math.sin(a) * 0.056);
         floret(m, c, n, size, rnd() * 6, 0.72 + rnd() * 0.25, 0.05);
       }
     }

@@ -221,7 +221,7 @@ export function planTreeShot(s: Subject, from: THREE.Vector3, lens: Lens, stage:
         const way = inTheWay(eye, outline(s, eye), stage);
         score += way.cost + way.hidden * 14;
         if (best && score >= best.score) continue;
-        score += crowding(eye, s, stage) * 0.3;
+        score += crowding(eye, s, stage) * 0.4;
         if (best && score >= best.score) continue;
         const { quaternion } = frame(eye, aim, s.at.y, s.at.y + s.height, 0.06, lens);
         best = { position: eye, quaternion, ducks: [...way.ducks], hidden: way.hidden, score };
