@@ -80,9 +80,9 @@ Draw calls / triangles:
 
 | Tier | Desert | Spring | Oasis | Woodland | Jungle |
 | --- | --- | --- | --- | --- | --- |
-| low | 31 / 0.23 M | 53 / 0.31 M | 67 / 0.35 M | 68 / 0.42 M | 73 / 0.50 M |
-| medium | 32 / 0.33 M | 55 / 0.51 M | 72 / 0.58 M | 81 / 0.77 M | 92 / 0.96 M |
-| high | 46 / 0.43 M | 72 / 1.07 M | 95 / 1.20 M | 101 / 1.53 M | 110 / 1.81 M |
+| low | 32 / 0.23 M | 55 / 0.31 M | 69 / 0.36 M | 72 / 0.43 M | 77 / 0.49 M |
+| medium | 32 / 0.34 M | 56 / 0.52 M | 72 / 0.60 M | 83 / 0.81 M | 96 / 0.99 M |
+| high | 46 / 0.44 M | 73 / 1.08 M | 95 / 1.23 M | 105 / 1.66 M | 114 / 1.97 M |
 
 Tiers differ in pixel ratio, shadow map size, ground resolution, grass tiles, how many scattered plants and wild trees are kept, tree detail distance and bloom (high only). What stands behind the player is not drawn.
 
