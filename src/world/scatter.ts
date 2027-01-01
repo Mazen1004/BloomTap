@@ -13,7 +13,9 @@ import { V } from './geo';
 import { Instances, ViewCone } from './instances';
 import { FLOWERS } from './palette';
 import { agave, bigLeaf, bush, cactus, dryTuft, fern, flower, mushrooms, reeds, rocks, tallGrass } from './plants';
+import type { Blocker } from './reward';
 import { toonMaterial } from './toon';
+import { sunk } from './trees';
 import type { FrameContext, StateContext, System } from './World';
 
 interface Spot {
@@ -28,6 +30,13 @@ interface Spot {
 
 interface Species {
   geometry: THREE.BufferGeometry;
+  /** A light model for further off, and from where (metres). */
+  far?: THREE.BufferGeometry;
+  nearRange?: number;
+  /** Radius and height (before scale) of things big enough to hide something. */
+  bulk?: [number, number];
+  /** Soft: lies down in front of the lens. */
+  shy?: boolean;
   spacing: number;
   seed: number;
   /** How far it is drawn, metres. */
@@ -66,21 +75,21 @@ const notInView = (x: number, z: number, w = 2.6) => (Math.abs(x) < w + (START.z
 function species(): Species[] {
   return [
     { geometry: rocks(0), spacing: 2.6, seed: 11, range: 34, cast: false, max: 500, chance: (s) => 0.2 * (0.3 + 0.7 * desert(s)) * (s.field.isWater(s.x, s.z) ? 0 : 1), size: (g) => 0.7 + g.b * 1.1, tint: green },
-    { geometry: rocks(1), spacing: 8, seed: 12, range: 70, cast: true, max: 160, solid: 0.75, always: true, chance: (s) => (cliffDistance(s.x, s.z) < 1.15 ? 0 : 0.3 * s.open * notInView(s.x, s.z, 3)), size: (g) => 0.6 + g.b * 0.9, tint: green },
-    { geometry: rocks(2), spacing: 21, seed: 14, range: 120, cast: true, max: 60, solid: 1.9, always: true, chance: (s) => (cliffDistance(s.x, s.z) < 1.5 || Math.hypot(s.x, s.z) < 21 || nearestOnStream(s.x, s.z).distance < 5 ? 0 : 0.55), size: (g) => 0.8 + g.b * 0.9, tint: green },
-    { geometry: cactus(0), spacing: 9, seed: 21, range: 90, cast: true, max: 90, solid: 0.45, always: true, chance: (s) => 0.34 * awake(s) * desert(s) * s.open * notInView(s.x, s.z, 4) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.75 + g.b * 0.6, tint: green },
-    { geometry: cactus(1), spacing: 10, seed: 23, range: 80, cast: true, max: 80, solid: 0.5, always: true, chance: (s) => 0.32 * awake(s) * desert(s) * s.open * notInView(s.x, s.z, 3) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.6 + g.b * 0.5, tint: green },
+    { geometry: rocks(1), bulk: [0.9, 0.7], spacing: 8, seed: 12, range: 70, cast: true, max: 160, solid: 0.75, always: true, chance: (s) => (cliffDistance(s.x, s.z) < 1.15 ? 0 : 0.3 * s.open * notInView(s.x, s.z, 3)), size: (g) => 0.6 + g.b * 0.9, tint: green },
+    { geometry: rocks(2), bulk: [2.0, 2.9], spacing: 21, seed: 14, range: 120, cast: true, max: 60, solid: 1.9, always: true, chance: (s) => (cliffDistance(s.x, s.z) < 1.5 || Math.hypot(s.x, s.z) < 21 || nearestOnStream(s.x, s.z).distance < 5 ? 0 : 0.55), size: (g) => 0.8 + g.b * 0.9, tint: green },
+    { geometry: cactus(0), bulk: [0.6, 2.9], spacing: 9, seed: 21, range: 90, cast: true, max: 90, solid: 0.45, always: true, chance: (s) => 0.34 * awake(s) * desert(s) * s.open * notInView(s.x, s.z, 4) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.75 + g.b * 0.6, tint: green },
+    { geometry: cactus(1), bulk: [0.9, 1.9], spacing: 10, seed: 23, range: 80, cast: true, max: 80, solid: 0.5, always: true, chance: (s) => 0.32 * awake(s) * desert(s) * s.open * notInView(s.x, s.z, 3) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.6 + g.b * 0.5, tint: green },
     { geometry: agave(), spacing: 5.5, seed: 25, range: 55, cast: true, max: 200, chance: (s) => 0.24 * awake(s) * desert(s) * s.open * notInView(s.x, s.z, 1), size: (g) => 0.7 + g.b * 0.7, tint: green },
     { geometry: dryTuft(), spacing: 1.9, seed: 27, range: 42, cast: false, max: 600, chance: (s) => 0.9 * awake(s) * notInView(s.x, s.z, 1) * smoothstep(0.52, 0.72, drift(s.x, s.z, 0.11, 3)) * (1 - smoothstep(0.1, 0.36, s.life)) * s.open, size: (g) => 0.7 + g.b * 0.7, tint: green },
 
     { geometry: flower(0), spacing: 0.72, seed: 31, range: 30, cast: false, max: 1500, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.5, 0.64, drift(s.x, s.z, 0.14, 5)), size: (g) => 0.72 + g.b * 0.42, tint: petals(0) },
     { geometry: flower(1), spacing: 0.85, seed: 32, range: 28, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.56, 0.68, drift(s.x, s.z, 0.12, 11)), size: (g) => 0.75 + g.b * 0.4, tint: petals(1) },
     { geometry: flower(2), spacing: 0.8, seed: 33, range: 30, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.58, 0.68, drift(s.x, s.z, 0.1, 19)), size: (g) => 0.85 + g.b * 0.5, tint: petals(2) },
-    { geometry: tallGrass(), spacing: 1.35, seed: 35, range: 40, cast: false, max: 600, chance: (s) => 0.5 * layerAmount('weeds', s.p) * meadow(s, 0.38) * smoothstep(0.38, 0.6, drift(s.x, s.z, 0.17, 23)) * notInView(s.x, s.z, 0.8), size: (g) => 0.75 + g.b * 0.55, tint: green },
-    { geometry: bush(0), spacing: 4.2, seed: 41, range: 75, cast: true, max: 260, chance: (s) => (0.12 + 0.5 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * smoothstep(0.36, 0.6, drift(s.x, s.z, 0.08, 29)) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.8, tint: blossomSome },
-    { geometry: bush(1), spacing: 5.2, seed: 43, range: 60, cast: true, max: 140, chance: (s) => (0.1 + 0.4 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.6, tint: petals(3) },
-    { geometry: fern(), spacing: 2.3, seed: 45, range: 32, cast: false, max: 260, chance: (s) => 0.6 * layerAmount('ferns', s.p) * meadow(s, 0.5) * smoothstep(0.38, 0.55, drift(s.x, s.z, 0.12, 37)) * notInView(s.x, s.z, 1.6), size: (g) => 0.7 + g.b * 0.6, tint: green },
-    { geometry: bigLeaf(), spacing: 3.3, seed: 47, range: 36, cast: true, max: 160, chance: (s) => 0.6 * smoothstep(0.55, 0.95, s.p) * meadow(s, 0.5) * smoothstep(0.38, 0.56, drift(s.x, s.z, 0.1, 43)) * notInView(s.x, s.z, 2.6), size: (g) => 0.75 + g.b * 0.6, tint: green },
+    { geometry: tallGrass(), shy: true, spacing: 1.35, seed: 35, range: 40, cast: false, max: 600, chance: (s) => 0.5 * layerAmount('weeds', s.p) * meadow(s, 0.38) * smoothstep(0.38, 0.6, drift(s.x, s.z, 0.17, 23)) * notInView(s.x, s.z, 0.8), size: (g) => 0.75 + g.b * 0.55, tint: green },
+    { geometry: bush(0), far: bush(0, true), bulk: [1.0, 1.0], solid: 0.55, spacing: 4.2, seed: 41, range: 75, cast: true, max: 260, chance: (s) => (0.12 + 0.5 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * smoothstep(0.36, 0.6, drift(s.x, s.z, 0.08, 29)) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.8, tint: blossomSome },
+    { geometry: bush(1), far: bush(1, true), bulk: [0.85, 1.05], solid: 0.5, spacing: 5.2, seed: 43, range: 60, cast: true, max: 140, chance: (s) => (0.1 + 0.4 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.6, tint: petals(3) },
+    { geometry: fern(), shy: true, spacing: 2.3, seed: 45, range: 32, cast: false, max: 260, chance: (s) => 0.6 * layerAmount('ferns', s.p) * meadow(s, 0.5) * smoothstep(0.38, 0.55, drift(s.x, s.z, 0.12, 37)) * notInView(s.x, s.z, 1.6), size: (g) => 0.7 + g.b * 0.6, tint: green },
+    { geometry: bigLeaf(), shy: true, bulk: [0.9, 1.3], spacing: 3.3, seed: 47, range: 36, cast: true, max: 160, chance: (s) => 0.6 * smoothstep(0.55, 0.95, s.p) * meadow(s, 0.5) * smoothstep(0.38, 0.56, drift(s.x, s.z, 0.1, 43)) * notInView(s.x, s.z, 2.6), size: (g) => 0.75 + g.b * 0.6, tint: green },
     { geometry: mushrooms(false), spacing: 2.4, seed: 49, range: 22, cast: false, max: 160, chance: (s) => 0.4 * smoothstep(0.4, 0.8, s.p) * meadow(s, 0.5) * smoothstep(0.55, 0.7, drift(s.x, s.z, 0.13, 47)), size: (g) => 0.8 + g.b * 0.8, tint: green },
     {
       geometry: reeds(),
@@ -109,6 +118,8 @@ interface Item extends GridPoint {
   y: number;
   scale: number;
   tint: [number, number, number, number];
+  /** 0 standing .. 1 sunk out of the way of a camera shot. */
+  duck: number;
 }
 
 interface Layer {
@@ -116,10 +127,12 @@ interface Layer {
   points: GridPoint[];
   items: Item[];
   inst: Instances;
+  far: Instances | null;
 }
 
 const HALF = 64;
 const mat = toonMaterial({ side: THREE.DoubleSide, receive: 0.8, wrap: 0.4, pops: true });
+const shyMat = toonMaterial({ side: THREE.DoubleSide, receive: 0.8, wrap: 0.4, pops: true, shy: true });
 
 export class Scatter implements System {
   obstacles: Obstacle[] = [];
@@ -128,13 +141,16 @@ export class Scatter implements System {
   private last = new THREE.Vector2(1e9, 0);
   private view = new ViewCone();
   private ctx: StateContext | null = null;
+  /** Set after changing any plant's `duck`. */
+  dirty = false;
 
   constructor(scene: THREE.Scene) {
     this.layers = species().map((s) => ({
       s,
       points: gridPlacement(s.seed, s.spacing, HALF),
       items: [],
-      inst: new Instances(scene, s.geometry, mat, s.max, { cast: s.cast }),
+      inst: new Instances(scene, s.geometry, s.shy ? shyMat : mat, s.max, { cast: s.cast, pops: true }),
+      far: s.far ? new Instances(scene, s.far, mat, s.max, { cast: false }) : null,
     }));
   }
 
@@ -175,7 +191,7 @@ export class Scatter implements System {
         const scale = l.s.size(g);
         const tint = l.s.tint?.(g) ?? [0.5, 0.5, 0, 0];
         tint[3] = fresh;
-        l.items.push({ ...g, y: f.heightAt(g.x, g.z), scale, tint });
+        l.items.push({ ...g, y: f.heightAt(g.x, g.z), scale, tint, duck: 0 });
         if (l.s.solid) this.obstacles.push({ x: g.x, z: g.z, r: l.s.solid * scale });
       }
     }
@@ -185,23 +201,39 @@ export class Scatter implements System {
   update(ctx: FrameContext) {
     const air = ctx.mode !== 'walk';
     const c = air ? { x: 0, z: 0 } : ctx.player;
-    if (Math.hypot(c.x - this.last.x, c.z - this.last.y) < 2.5 && (air || !this.view.turned(ctx.camera))) return;
+    if (!this.dirty && Math.hypot(c.x - this.last.x, c.z - this.last.y) < 2.5 && (air || !this.view.turned(ctx.camera))) return;
+    this.dirty = false;
     this.last.set(c.x, c.z);
     this.view.set(ctx.camera);
     for (const l of this.layers) {
       l.inst.clear();
+      l.far?.clear();
+      const near = (l.s.nearRange ?? 17) * (this.tier.tier === 'high' ? 1 : this.tier.tier === 'medium' ? 0.7 : 0.45);
       // From the air only what reads at that size.
       const range = air ? (l.s.cast ? 90 : l.s.tint !== green && this.tier.tier === 'high' ? 34 : 0) : l.s.range * this.tier.plantReach;
       for (const it of l.items) {
         const d = Math.hypot(it.x - c.x, it.z - c.z);
-        if (d > range) continue;
+        if (d > range || it.duck > 0.995) continue;
         // Out of sight behind the player; casters stay a little longer for their shadow.
         if (!air && d > (l.s.cast ? 15 : 5) && this.view.behind(it.x - c.x, it.z - c.z, d)) continue;
         // Ease down to nothing at the edge of the range.
         const k = smoothstep(range, range * 0.82, d);
-        l.inst.add(V(it.x, it.y - 0.02, it.z), it.b * 50, it.scale * k, it.tint);
+        const to = l.far && (air || d > near) ? l.far : l.inst;
+        to.add(V(it.x, it.y - 0.02, it.z), it.b * 50, sunk(it.scale * k, it.duck), it.tint);
       }
       l.inst.finish();
+      l.far?.finish();
     }
+  }
+
+  /** Every plant and stone big enough to hide a shot's subject. */
+  blockers(): Blocker[] {
+    const out: Blocker[] = [];
+    for (const l of this.layers) {
+      if (!l.s.bulk) continue;
+      const [r, h] = l.s.bulk;
+      for (const it of l.items) out.push({ cost: 0.04 + 0.02 * r * h, duck: it, blobs: [{ c: V(it.x, it.y + (h / 2) * it.scale, it.z), r: V(r * it.scale, (h / 2) * 1.1 * it.scale, r * it.scale) }] });
+    }
+    return out;
   }
 }

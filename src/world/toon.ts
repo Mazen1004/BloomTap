@@ -13,6 +13,8 @@ export const shared = {
   uFieldRes: { value: 241 },
   /** x, z, radius, active (1 while a new tree's life is spreading). */
   uGrow: { value: new THREE.Vector4(0, 0, 0, 0) },
+  /** x, z, radius, active: a new stage's colours sweeping over the land. */
+  uWave: { value: new THREE.Vector4(0, 0, 0, 0) },
   uWindDir: { value: new THREE.Vector2(0.86, 0.5).normalize() },
   uWindStrength: { value: 1 },
   /** Player's feet: grass bends away from them. */
@@ -20,6 +22,8 @@ export const shared = {
   /** Progress through the month, 0..1. */
   uProgress: { value: 0 },
   uGreenR: { value: 0 },
+  /** How far the meadow has run, beyond the baked field too. */
+  uLandR: { value: 0 },
   uPoolLevel: { value: -0.45 },
   /** Toward the light. */
   uSunDir: { value: new THREE.Vector3(0.6, 0.6, 0.2).normalize() },
@@ -37,11 +41,13 @@ uniform sampler2D uField2;
 uniform float uFieldHalf;
 uniform float uFieldRes;
 uniform vec4 uGrow;
+uniform vec4 uWave;
 uniform vec2 uWindDir;
 uniform float uWindStrength;
 uniform vec3 uPlayer;
 uniform float uProgress;
 uniform float uGreenR;
+uniform float uLandR;
 uniform float uPoolLevel;
 uniform vec3 uSunDir;
 uniform vec3 uSunDisc;
@@ -88,12 +94,28 @@ float growRing(vec2 xz) {
   float d = distance(xz, uGrow.xy) - uGrow.z + 1.2;
   return exp(-d * d * 0.9) * smoothstep(13.0, 6.0, uGrow.z);
 }
-// Life outside the baked field: a soft estimate from the spring's reach.
+// A new stage's colours: 1 where they have arrived, 0 where the old ones still stand.
+float waveMix(vec2 xz) {
+  if (uWave.w < 0.001) return 1.0;
+  return smoothstep(uWave.z, uWave.z - 7.0, distance(xz, uWave.xy) + (bt_noise(xz * 0.3) - 0.5) * 3.0);
+}
+// The bright crest of that wave.
+float waveCrest(vec2 xz) {
+  if (uWave.w < 0.001) return 0.0;
+  float d = (distance(xz, uWave.xy) + (bt_noise(xz * 0.3) - 0.5) * 3.0 - uWave.z + 2.0) * 0.42;
+  return exp(-d * d) * uWave.w;
+}
+// Plants that came with the newest tree rise as its ring of life reaches them.
+vec3 btPop(vec3 W, vec3 root, float fresh) {
+  if (fresh < 0.5 || uGrow.w < 0.5) return W;
+  float k = clamp((uGrow.z - distance(root.xz, uGrow.xy)) * 0.2, 0.0, 1.0);
+  float s = k * k * (3.0 - 2.0 * k) * (1.0 + 0.22 * sin(k * 3.1416));
+  return root + (W - root) * vec3(mix(s, sqrt(s), 0.4), s, mix(s, sqrt(s), 0.4));
+}
+// Life outside the baked field: a soft estimate from the meadow's reach.
 float farLife(vec2 xz) {
   float wob = (bt_noise(xz * 0.04) - 0.5) * 22.0;
-  // By the end of the month it has run on over the hills.
-  float R = uGreenR + 130.0 * smoothstep(0.78, 1.0, uProgress);
-  return uGreenR > 0.0 ? smoothstep(R + 6.0, R - 14.0, length(xz) + wob) : 0.0;
+  return uLandR > 0.0 ? smoothstep(uLandR + 6.0, uLandR - 14.0, length(xz) + wob) : 0.0;
 }
 // x = height, y = life 0..1, z = plantable (0 in water, on the path, under props), w = wetness
 vec4 sampleField(vec2 xz) {
@@ -199,6 +221,8 @@ export interface ToonOptions {
   depthWrite?: boolean;
   /** Instances with aTint.w = 1 pop up as the newest tree's ring of life reaches them. */
   pops?: boolean;
+  /** Soft plants that duck out of the way right in front of the camera. */
+  shy?: boolean;
 }
 
 /**
@@ -217,7 +241,7 @@ export function toonMaterial(o: ToonOptions = {}): THREE.ShaderMaterial {
     transparent: o.transparent ?? false,
     depthWrite: o.depthWrite ?? true,
     uniforms: {},
-    defines: o.pops ? { POPS: 1 } : {},
+    defines: { ...(o.pops ? { POPS: 1 } : {}), ...(o.shy ? { SHY: 1 } : {}) },
     vertexShader: /* glsl */ `
 #include <common>
 #include <shadowmap_pars_vertex>
@@ -247,6 +271,11 @@ void main() {
   vec3 W = (M * vec4(position, 1.0)).xyz;
   vec3 root = M[3].xyz;
   vec3 N = btUnit(mat3(M) * normal);
+  #ifdef USE_INSTANCING
+  btK = waveMix(root.xz);
+  #else
+  btK = waveMix(W.xz);
+  #endif
   vec3 col = aCol;
   vec4 dat = aDat;
   float kind = dat.z;
@@ -284,11 +313,12 @@ void main() {
   // Plants that arrive with the newest tree pop up as its ring of life reaches them.
   #ifdef USE_INSTANCING
   #ifdef POPS
-  if (tint.w > 0.5 && uGrow.w > 0.5) {
-    float gk = clamp((uGrow.z - distance(root.xz, uGrow.xy)) * 0.45, 0.0, 1.0);
-    float gs = gk * (1.0 + 0.45 * sin(gk * 3.1416));
-    W = root + (W - root) * vec3(mix(gs, sqrt(gs), 0.3), gs, mix(gs, sqrt(gs), 0.3));
-  }
+  W = btPop(W, root, tint.w);
+  #endif
+  #ifdef SHY
+  // Lie down before the lens instead of filling it.
+  float shy = smoothstep(0.5, 2.3, distance(root.xz, cameraPosition.xz)) + smoothstep(2.0, 4.0, cameraPosition.y - root.y);
+  W.y = root.y + (W.y - root.y) * mix(0.24, 1.0, min(shy, 1.0));
   #endif
   #endif
   // Where the surface looks up cast shadows; grass uses its root, so blades shade as one carpet.
@@ -343,6 +373,7 @@ varying vec3 vW;
 centroid varying vec4 vDat;
 ${o.fragmentHead ?? ''}
 void main() {
+  btK = waveMix(vW.xz);
   vec3 albedo = vCol;
   vec3 N = btUnit(vN);
   float ao = clamp(vDat.x, 0.0, 1.0);
@@ -362,6 +393,7 @@ void main() {
     albedo = mix(albedo, mix(cMoss, grassBase(vW.xz), 0.4), k * smoothstep(0.05, 0.5, max(life, uGreenR > 0.0 ? smoothstep(uGreenR + 4.0, uGreenR - 8.0, length(vW.xz)) * 0.9 : 0.0)));
   }
   ${o.fragment ?? ''}
+  glow += (albedo * 0.5 + 0.14) * cGlow * waveCrest(vW.xz);
   vec3 V = normalize(cameraPosition - vW);
   float sh = receive > 0.0 ? btShadow() : 1.0;
   float sd = distance(vW.xz, uPlayer.xz);
@@ -375,6 +407,20 @@ void main() {
   Object.assign(mat.uniforms, THREE.UniformsUtils.clone(THREE.UniformsLib.lights), shared, PAL, o.uniforms ?? {});
   return mat;
 }
+
+/** Shadow pass for things that pop: the shadow rises together with its plant. */
+export const popDepth = new THREE.MeshDepthMaterial();
+popDepth.onBeforeCompile = (s) => {
+  Object.assign(s.uniforms, shared, PAL);
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', `#include <common>\n${SHARED_GLSL}\n${NOISE_GLSL}\n${FIELD_GLSL}\nattribute vec4 aTint;`)
+    .replace(
+      '#include <project_vertex>',
+      `vec3 W = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+  vec4 mvPosition = viewMatrix * vec4(btPop(W, (modelMatrix * instanceMatrix)[3].xyz, aTint.w), 1.0);
+  gl_Position = projectionMatrix * mvPosition;`,
+    );
+};
 
 /** A plain shader with the shared uniforms and sky/haze functions, for effects. */
 export function fxMaterial(o: {

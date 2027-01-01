@@ -1,5 +1,5 @@
 import './style.css';
-import { STAGE_STARTS, formatClock, progress, remainingMs, stageFor, treesThisMonth, type Session } from './logic';
+import { STAGE_STARTS, formatClock, progress, remainingMs, stageFor, treesThisMonth, type Session, type Stage } from './logic';
 import { exportState, loadState, saveState } from './storage';
 import { World } from './world/World';
 
@@ -21,6 +21,7 @@ const dialog = $<HTMLDialogElement>('settings-dialog');
 const form = $<HTMLFormElement>('settings-form');
 
 const badge = $('badge');
+const banner = $('banner');
 const overviewText = $('overview-text');
 const overviewBtn = $<HTMLButtonElement>('overview');
 const lookHint = $('look-hint');
@@ -67,6 +68,16 @@ function persist() {
   saveState(state);
 }
 
+function showStage(stage: Stage) {
+  if (document.documentElement.dataset.stage === stage && stageEl.textContent === stage) return;
+  document.documentElement.dataset.stage = stage;
+  stageEl.textContent = stage;
+  for (const use of document.querySelectorAll('.badge use')) use.setAttribute('href', `#i-${stage.toLowerCase()}`);
+  badge.classList.remove('pop');
+  void badge.offsetWidth; // restart the animation
+  badge.classList.add('pop');
+}
+
 /** Redraw the header, button and world from `state`. */
 function render(animateNewest = false) {
   const now = Date.now();
@@ -74,19 +85,15 @@ function render(animateNewest = false) {
   const count = preview === null ? treesThisMonth(state.sessions, now).length : Math.round(goal * preview);
   const p = progress(count, goal);
 
-  const stage = stageFor(p);
-  stageEl.textContent = stage;
-  if (document.documentElement.dataset.stage !== stage) {
-    document.documentElement.dataset.stage = stage;
-    badge.classList.remove('pop');
-    void badge.offsetWidth; // restart the animation
-    badge.classList.add('pop');
-  }
-  marks.forEach((m) => m.el.classList.toggle('on', p >= m.at));
   countEl.textContent = `${count} / ${goal} trees`;
   barFill.style.width = `${p * 100}%`;
   bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
   world.setState(count, goal, p, animateNewest);
+  // A new stage's name goes up together with its colours: see onStageUp.
+  const shown = world.stagePending ? progress(count - 1, goal) : p;
+  showStage(stageFor(shown));
+  marks.forEach((m) => m.el.classList.toggle('on', shown >= m.at));
+  hint.classList.toggle('gone', state.sessions.length > 0); // known after the first tree
 
   const active = state.active;
   plantBtn.classList.toggle('growing', !!active);
@@ -107,6 +114,20 @@ function render(animateNewest = false) {
     world.setSapling(null);
   }
 }
+
+// A new stage: its name on a big board and a fresh badge, while the colours
+// sweep over the land. Never in the way of a tap.
+let bannerTimer = 0;
+world.onStageUp = ({ stage, final }) => {
+  render();
+  toastEl.classList.remove('show');
+  $('banner-kicker').textContent = final ? 'Every tree planted' : 'Your land is now';
+  $('banner-title').textContent = final ? 'Month complete!' : stage;
+  banner.classList.toggle('final', final);
+  banner.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => banner.classList.remove('show'), final ? 6500 : 4500);
+};
 
 let toastTimer = 0;
 function toast(message: string) {
@@ -247,16 +268,29 @@ world.onModeChange = (mode) => {
   overviewBtn.disabled = mode === 'flying';
   document.body.classList.toggle('overview', mode !== 'walk');
 };
+// Once you have walked, you know how: the hint stays away on later visits too.
+const KNOWS_WALKING = 'bloomtap:walked';
+let walked = false;
+try {
+  walked = localStorage.getItem(KNOWS_WALKING) !== null;
+} catch {
+  // Storage may be blocked: then the hint simply shows each visit.
+}
+lookHint.classList.toggle('gone', walked);
 world.controls.onLockChange = (locked) => {
   document.body.classList.toggle('looking', locked);
   lookHint.textContent = locked ? 'Esc to let go of the mouse.' : walkHint;
-  lookHint.classList.remove('gone');
+  lookHint.classList.toggle('gone', !locked && walked);
 };
-let hintTimer = 0;
 world.controls.onFirstMove = () => {
-  clearTimeout(hintTimer);
-  hintTimer = window.setTimeout(() => {
+  window.setTimeout(() => {
+    walked = true;
     if (!world.controls.locked) lookHint.classList.add('gone');
+    try {
+      localStorage.setItem(KNOWS_WALKING, '1');
+    } catch {
+      // See above.
+    }
   }, 4000);
 };
 

@@ -14,6 +14,8 @@ export interface TreeModel {
   /** Rough height and crown radius, for bursts and contact shade. */
   height: number;
   spread: number;
+  /** The crown as plain ellipsoids, for working out what hides what. */
+  puffs: Puff[];
 }
 
 /** Points along a soft curve from the ground up. */
@@ -107,7 +109,7 @@ function palm(v: number): TreeModel {
     return { body, shell };
   };
   const near = make(false);
-  return { body: near.body.build(), shell: near.shell.build(), far: make(true).body.build(), trunk: 0.5, height: h + 1, spread: 3.2 };
+  return { body: near.body.build(), shell: near.shell.build(), far: make(true).body.build(), trunk: 0.5, height: h + 1, spread: 3.2, puffs: [puff(lean.x, h + 0.1, lean.z, 2.7, 0.95)] };
 }
 
 // ---------------------------------------------------------------------------
@@ -173,7 +175,7 @@ function fromPlan(plan: Plan, seed: number): TreeModel {
     height = Math.max(height, q.c.y + q.r.y);
     spread = Math.max(spread, Math.hypot(q.c.x, q.c.z) + Math.max(q.r.x, q.r.z));
   }
-  return { body: near.body.build(), shell: near.shell.build(), far: make(true).body.build(), trunk: plan.trunk, height, spread };
+  return { body: near.body.build(), shell: near.shell.build(), far: make(true).body.build(), trunk: plan.trunk, height, spread, puffs: plan.puffs };
 }
 
 /** Hanging vines with pairs of round leaves. */
@@ -334,7 +336,7 @@ const OLD_LIMBS: [THREE.Vector3[], number, number][] = (() => {
     [curve(V(1.6, 4.3, 0.3), V(3.5, 4.2, -0.3), 0.4, 5), 0.13, 0.05],
   ];
 })();
-const OLD_PUFFS: [Puff, number][] = [
+export const OLD_PUFFS: [Puff, number][] = [
   [puff(0.3, 6.2, -0.3, 1.9, 1.5), 0.02],
   [puff(-2.5, 4.55, 0.5, 1.55, 1.15), 0.05],
   [puff(2.6, 5.35, 0.5, 1.6, 1.2), 0.12],

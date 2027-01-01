@@ -22,6 +22,7 @@ uniform float uWide;
 
 const VERT = /* glsl */ `
 vec2 xz = aOffset.xy + uTile * floor((uCentre - aOffset.xy) / uTile + 0.5);
+btK = waveMix(xz);
 vec4 F = sampleField(xz);
 float dc = distance(xz, uCentre);
 float mead = meadow(xz, F.y);

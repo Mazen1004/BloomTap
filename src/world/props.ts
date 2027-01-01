@@ -2,13 +2,14 @@
 // there from the first day; the rest arrive one by one as rewards.
 import * as THREE from 'three';
 import { smoothstep } from '../ecology';
-import { ARCH, CAMP, FIRE, PATH, SIGN, WELL, smoothPath } from '../layout';
-import { mulberry32, nearestOnStream } from '../logic';
+import { ARCH, CAMP, CLIFF, FALL, FIRE, PATH, SIGN, WELL, pathDistance, smoothPath } from '../layout';
+import { STAGE_STARTS, mulberry32, nearestOnStream, type Stage as StageName } from '../logic';
 
 import type { Obstacle } from './controls';
 import type { Field, Occluder } from './field';
-import { KIND, Model, V, grad, hex, ico, place, rock, vertical } from './geo';
+import { KIND, Model, V, grad, hex, ico, leaf, place, rock, vertical } from './geo';
 import { mushrooms } from './plants';
+import type { Blocker } from './reward';
 import { fxMaterial, toonMaterial } from './toon';
 import type { FrameContext, StateContext, System } from './World';
 
@@ -40,8 +41,57 @@ const FACE: [number, number, number, number, number, number, number, number][] =
   [1.9, 4.2, -13.6, 0.8, 0.6, 0.6, 15, 0.7],
 ];
 
+/** The same boulders round the sides and the back, in two courses, leaving a gap where the path climbs. */
+const BACK: [number, number, number, number, number, number, number, number][] = (() => {
+  const out: (typeof FACE)[number][] = [];
+  const rnd = mulberry32(207);
+  const course = (n: number, out0: number, y: number, r: number, h: number) => {
+    for (let i = 0; i < n; i++) {
+      // From the west side round the north to the east; the south is FACE's.
+      const a = Math.PI * (0.97 + ((i + 0.15 + 0.5 * rnd()) / n) * 1.12);
+      const k = out0 + (rnd() - 0.5) * 0.06;
+      const x = CLIFF.x + Math.cos(a) * CLIFF.rx * k;
+      const z = CLIFF.z + Math.sin(a) * CLIFF.rz * k;
+      const s = 0.82 + 0.4 * rnd();
+      if (pathDistance(x, z) < 0.9 + r * s) continue;
+      out.push([x, y + (rnd() - 0.5) * 0.3, z, r * s * 1.1, h * (0.85 + 0.35 * rnd()), r * s, 20 + out.length, 0.68 + 0.14 * rnd()]);
+    }
+  };
+  course(11, 0.84, 0.9, 1.75, 2.3);
+  course(9, 0.69, 2.75, 1.25, 1.2);
+  course(12, 1.0, 0.05, 0.85, 0.75);
+  return out;
+})();
+
 function springRock(m: Model) {
-  for (const [x, y, z, rx, ry, rz, seed, flat] of FACE) rock(m, V(x, y, z), V(rx, ry, rz), 60 + seed, rx > 1.4 ? 5 : 3, { flat, rotY: 0.35 * Math.sin(seed * 2.3) });
+  for (const [x, y, z, rx, ry, rz, seed, flat] of [...FACE, ...BACK]) rock(m, V(x, y, z), V(rx, ry, rz), 60 + seed, rx > 1.4 ? (seed < 20 ? 5 : 4) : 3, { flat, rotY: 0.35 * Math.sin(seed * 2.3) });
+}
+
+/** Ivy spilling over the edge of the rock on every side but the waterfall's: more of it as the month goes on. */
+function rockIvy(m: Model, f: Field, p: number) {
+  const rnd = mulberry32(313);
+  const grown = smoothstep(0.12, 0.85, p);
+  const stones = [...FACE, ...BACK].filter(([x, , z, rx]) => rx > 0.9 && Math.abs(x - FALL.x) > rx + 1.1 && z < 0);
+  for (const [x, y, z, rx, ry, rz] of stones) {
+    const away = Math.atan2(z - CLIFF.z, x - CLIFF.x);
+    const strands = 2 + Math.floor(rnd() * 3);
+    for (let s = 0; s < strands; s++) {
+      const a = away + (rnd() - 0.5) * 1.9;
+      const long = (0.6 + 0.9 * rnd()) * grown;
+      const start = rnd() * 0.25;
+      const keep = rnd() < grown * 1.2;
+      for (let i = 0; i < 9; i++) {
+        const e = 1.15 - start - (i / 8) * long;
+        const wob = a + 0.16 * Math.sin(i * 1.3 + s * 2);
+        const n = V(Math.cos(wob) * Math.cos(e), Math.sin(e), Math.sin(wob) * Math.cos(e));
+        const q = V(x + n.x * rx * 0.97, y + n.y * ry * 0.86, z + n.z * rz * 0.97);
+        const size = (0.34 - 0.018 * i) * (0.8 + 0.4 * rnd());
+        const bloom = rnd() < 0.08 * grown;
+        if (!keep || q.y < f.heightAt(q.x, q.z) - 0.05) continue;
+        for (const side of [-1, 1]) leaf(m, q.clone().add(V(-Math.sin(wob) * side * 0.1, 0, Math.cos(wob) * side * 0.1)), n, size, rnd, { kind: bloom ? KIND.bloom : KIND.tall, tone: 0.35 + 0.45 * rnd(), ao: 0.9, sway: 0.015 });
+      }
+    }
+  }
 }
 
 /** Two pillars of stacked blocks and a ring of wedge stones. */
@@ -196,6 +246,8 @@ function steppingStones(f: Field): Model {
   return m;
 }
 
+/** Lanterns light up with the oasis, the seed of light wakes with the jungle. */
+const [OASIS, WOODLAND, JUNGLE] = STAGE_STARTS;
 const LANTERNS: [number, number, number][] = [
   [-5.3, 8.4, 0.3],
   [5.7, 5.6, 0.4],
@@ -300,7 +352,7 @@ export const BRIDGE = (() => {
     nx = -nx;
     nz = -nz;
   }
-  return { x: near.x, z: near.z, dx: nx, dz: nz, s: near.s, half: 2.35, width: 0.85, from: 0.4 };
+  return { x: near.x, z: near.z, dx: nx, dz: nz, s: near.s, half: 2.35, width: 0.85, from: WOODLAND };
 })();
 const bridgeArch = (t: number) => 0.72 * (1 - t * t);
 
@@ -394,7 +446,7 @@ const BIG_MUSHROOMS = { x: -7.3, z: -5.0 };
 const REWARDS: Reward[] = [
   { from: 0.05, at: [3, 9], build: steppingStones },
   {
-    from: 0.16,
+    from: OASIS,
     at: [-5.3, 8.4],
     build: (f) => {
       const m = new Model();
@@ -492,7 +544,9 @@ export class Props implements System {
   obstacles: Obstacle[] = [];
   private mat = toonMaterial({ side: THREE.DoubleSide, wrap: 0.3 });
   private mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
-  private fresh: { mesh: THREE.Mesh; t: number; y: number } | null = null;
+  /** What came with the newest tree: waits, then pops up on its own. `t` < 0 until told to. */
+  private fresh: { meshes: THREE.Mesh[]; seed: boolean; t: number; wait: number } | null = null;
+  private ctx: StateContext | null = null;
   private flame: THREE.Mesh;
   private halos: THREE.Mesh;
   private seed: THREE.Mesh;
@@ -519,20 +573,23 @@ export class Props implements System {
       { x: ARCH.x - 1.5, z: ARCH.z - 0.4, r: 1.4, strength: 0.5 },
       { x: ARCH.x + 1.5, z: ARCH.z + 0.4, r: 1.4, strength: 0.5 },
     ];
-    for (const [x, y, z, rx] of FACE) if (y < 2) list.push({ x, z, r: rx * 1.5, strength: 0.4 });
+    for (const [x, y, z, rx] of [...FACE, ...BACK]) if (y < 2) list.push({ x, z, r: rx * 1.5, strength: 0.4 });
     if (p >= 0.24) list.push({ x: CAMP.x, z: CAMP.z, r: 2.3, strength: 0.55 }, { x: FIRE.x, z: FIRE.z, r: 1.2, strength: 0.35 });
     if (p >= 0.56) list.push({ x: BIG_MUSHROOMS.x, z: BIG_MUSHROOMS.z, r: 2, strength: 0.5 });
     return list;
   }
 
   setState(ctx: StateContext) {
+    this.ctx = ctx;
     const { p, field: f } = ctx;
     const key = `${p.toFixed(4)}|${ctx.growing}`;
     if (key === this.key) return;
     this.key = key;
     this.dropFresh();
+    const meshes: THREE.Mesh[] = [];
     const m = new Model();
     springRock(m);
+    if (p > 0.12) rockIvy(m, f, p);
     const ay = f.heightAt(ARCH.x, ARCH.z) - 0.05;
     arch(m, ay);
     append(m, well(), place(V(WELL.x, f.heightAt(WELL.x, WELL.z) - 0.02, WELL.z), [0, 0.35, 0], 0.98));
@@ -549,18 +606,18 @@ export class Props implements System {
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.scale.setScalar(0.001);
         this.scene.add(mesh);
-        this.fresh = { mesh, t: 0, y };
+        meshes.push(mesh);
       } else append(m, g);
     }
     this.mesh.geometry.dispose();
     this.mesh.geometry = m.build();
 
-    this.obstacles = FACE.filter((r) => r[1] < 2).map(([x, , z, rx, , rz]) => ({ x, z, r: Math.min(rx, rz) * 0.85 }));
+    this.obstacles = [...FACE, ...BACK].filter((r) => r[1] < 2).map(([x, , z, rx, , rz]) => ({ x, z, r: Math.min(rx, rz) * 0.85 }));
     this.obstacles.push({ x: WELL.x, z: WELL.z, r: WELL.radius }, { x: SIGN.x, z: SIGN.z, r: 0.2 });
     const c = Math.cos(ARCH.yaw);
     const s = Math.sin(ARCH.yaw);
     for (const k of [-1.62, 1.62]) this.obstacles.push({ x: ARCH.x + c * k, z: ARCH.z - s * k, r: 0.6 });
-    if (p >= 0.16) for (const [x, z] of LANTERNS) this.obstacles.push({ x, z, r: 0.15 });
+    if (p >= OASIS) for (const [x, z] of LANTERNS) this.obstacles.push({ x, z, r: 0.15 });
     if (p >= 0.24) this.obstacles.push({ x: CAMP.x, z: CAMP.z, r: 1.5 }, { x: FIRE.x, z: FIRE.z, r: 0.75 });
     if (p >= BRIDGE.from) {
       // The handrails keep you on the deck.
@@ -571,19 +628,30 @@ export class Props implements System {
     }
     if (p >= 0.56) this.obstacles.push({ x: BIG_MUSHROOMS.x, z: BIG_MUSHROOMS.z, r: 0.5 });
 
+    const seed = ctx.growing && p >= JUNGLE && ctx.prevP < JUNGLE;
+    if (meshes.length || seed) this.fresh = { meshes, seed, t: -1, wait: 0 };
+    this.light(this.fresh ? ctx.prevP : p);
+  }
+
+  /** Fire, lantern glow and the seed of light as they are at progress `p`. */
+  private light(p: number) {
+    const f = this.ctx!.field;
+    const ay = f.heightAt(ARCH.x, ARCH.z) - 0.05;
     const hasFire = p >= 0.24;
     this.flame.visible = hasFire;
     this.flame.position.set(FIRE.x, f.heightAt(FIRE.x, FIRE.z) + 0.12, FIRE.z);
-    const k = smoothstep(0.84, 1, p);
+    const k = p < JUNGLE ? 0 : 0.35 + 0.65 * smoothstep(JUNGLE, 1, p);
     this.seed.visible = k > 0;
     this.seed.position.set(ARCH.x, ay + 2.35, ARCH.z);
-    this.seed.scale.setScalar(0.5 + 0.9 * k);
+    this.seedSize = 0.5 + 0.9 * k;
+    this.seed.scale.setScalar(this.seedSize);
     const at: number[] = [];
-    if (p >= 0.16) for (const [x, z, yaw] of LANTERNS) at.push(x + Math.cos(yaw) * 0.48, f.heightAt(x, z) + 1.5, z - Math.sin(yaw) * 0.48, 1.0);
+    if (p >= OASIS) for (const [x, z, yaw] of LANTERNS) at.push(x + Math.cos(yaw) * 0.48, f.heightAt(x, z) + 1.5, z - Math.sin(yaw) * 0.48, 1.0);
     if (hasFire) at.push(FIRE.x, f.heightAt(FIRE.x, FIRE.z) + 0.45, FIRE.z, 2.1);
     if (k > 0) at.push(ARCH.x, ay + 2.4, ARCH.z, 2.2 + 2 * k);
     this.buildHalos(at);
   }
+  private seedSize = 1;
 
   private buildHalos(at: number[]) {
     const g = new THREE.InstancedBufferGeometry();
@@ -598,25 +666,69 @@ export class Props implements System {
   }
 
   private dropFresh() {
-    if (!this.fresh) return;
-    this.scene.remove(this.fresh.mesh);
-    this.fresh.mesh.geometry.dispose();
+    for (const m of this.fresh?.meshes ?? []) {
+      this.scene.remove(m);
+      m.geometry.dispose();
+    }
     this.fresh = null;
   }
 
-  /** The reward that came with the newest tree, if any. */
-  get rewardAt(): THREE.Vector3 | null {
-    return this.fresh ? this.fresh.mesh.position.clone().setY(this.fresh.y + 0.8) : null;
+  /** Whatever came with the newest tree pops up after `wait` seconds. Returns where a stage's landmark shines. */
+  pop(wait: number): THREE.Vector3 | null {
+    const n = this.fresh;
+    if (n && n.t < 0) {
+      n.t = 0;
+      n.wait = wait;
+    }
+    if (n?.seed || (this.ctx?.p ?? 0) >= 1) return this.seed.position.clone().setY(this.ctx!.field.heightAt(ARCH.x, ARCH.z) + 2.3);
+    return n?.meshes[0]?.position.clone().add(V(0, 1.2, 0)) ?? null;
   }
-  popping = false;
+
+  /** From where a new stage shows its landmark best. The first spring has the tree itself. */
+  vista(stage: StageName, final: boolean): { eye: THREE.Vector3; target: THREE.Vector3; radius: number } | null {
+    const y = (x: number, z: number, up: number) => V(x, this.ctx!.field.heightAt(x, z) + up, z);
+    if (final) return { eye: V(0.2, 6.4, 13.5), target: V(0.9, 3.4, -11), radius: 9 };
+    if (stage === 'Jungle') return { eye: V(0.4, 5.6, -0.6), target: y(ARCH.x - 0.9, ARCH.z, 1.5), radius: 4.6 };
+    if (stage === 'Woodland') return { eye: V(12.2, 3.9, 2.6), target: y(BRIDGE.x - 0.6, BRIDGE.z, 1.5), radius: 4.4 };
+    if (stage === 'Oasis') return { eye: V(0.8, 5.0, 18.5), target: V(0.4, 1.3, 3), radius: 7.5 };
+    return null;
+  }
+
+  /** Everything built or of stone that can hide a shot's subject. */
+  blockers(): Blocker[] {
+    const ctx = this.ctx;
+    if (!ctx) return [];
+    const { p, field: f } = ctx;
+    const out: Blocker[] = [...FACE, ...BACK].map(([x, y, z, rx, ry, rz]) => ({ cost: 2, blobs: [{ c: V(x, y, z), r: V(rx, ry, rz) }] }));
+    const add = (x: number, z: number, up: number, rx: number, ry: number, rz = rx) => out.push({ cost: 2, blobs: [{ c: V(x, f.heightAt(x, z) + up, z), r: V(rx, ry, rz) }] });
+    add(WELL.x, WELL.z, 1.5, 1.7, 1.9);
+    add(SIGN.x, SIGN.z, 0.9, 0.8, 1.1);
+    for (const k of [-1.62, 1.62]) add(ARCH.x + Math.cos(ARCH.yaw) * k, ARCH.z - Math.sin(ARCH.yaw) * k, 1.8, 0.8, 2.2);
+    add(ARCH.x, ARCH.z, 4.5, 2.4, 0.9, 1);
+    if (p >= OASIS) for (const [x, z] of LANTERNS) add(x, z, 1, 0.35, 1.2);
+    if (p >= 0.24) add(CAMP.x, CAMP.z, 0.9, 1.8, 1.4);
+    if (p >= BRIDGE.from) add(BRIDGE.x, BRIDGE.z, 0.9, 2.2, 1);
+    if (p >= 0.56) add(BIG_MUSHROOMS.x, BIG_MUSHROOMS.z, 1.6, 1.6, 1.7);
+    return out;
+  }
 
   update(ctx: FrameContext) {
     const n = this.fresh;
-    if (!n || !this.popping) return;
+    if (!n || n.t < 0) return;
+    const before = n.t;
     n.t += ctx.dt;
-    const u = Math.max(0, n.t - 1.5);
-    const k = this.reduced ? smoothstep(0, 1, u) : 1 - Math.exp(-4.5 * u) * Math.cos(9 * u);
-    n.mesh.scale.set(Math.max(0.001, k), Math.max(0.001, this.reduced ? k : 1 - Math.exp(-4.5 * u) * Math.cos(9 * u + 0.5)), Math.max(0.001, k));
+    const u = Math.max(0, n.t - n.wait);
+    const k = Math.max(0.001, this.reduced ? smoothstep(0, 1, u) : 1 - Math.exp(-4.5 * u) * Math.cos(9 * u));
+    const ky = Math.max(0.001, this.reduced ? k : 1 - Math.exp(-4.5 * u) * Math.cos(9 * u + 0.5));
+    for (const m of n.meshes) m.scale.set(k, ky, k);
+    const lit = n.wait + 0.35;
+    if (before < lit && n.t >= lit) this.light(this.ctx!.p);
+    if (n.seed) this.seed.scale.setScalar(this.seedSize * Math.max(0.001, Math.min(1.15, (u - 0.35) * 2.5)));
+    if (u > 4) {
+      for (const m of n.meshes) m.scale.setScalar(1);
+      this.seed.scale.setScalar(this.seedSize);
+      n.seed = false;
+    }
   }
 }
 

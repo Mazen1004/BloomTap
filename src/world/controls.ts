@@ -34,6 +34,10 @@ export class Controls {
   locked = false;
   onLockChange?: (locked: boolean) => void;
   onFirstMove?: () => void;
+  /** The player means it: a key, the stick, a press or more than a nudge of the mouse. */
+  onInput?: () => void;
+  /** Standing still while the camera is elsewhere. */
+  frozen = false;
   /** Time of the last input, for idle detection. */
   lastInput = performance.now();
 
@@ -44,6 +48,7 @@ export class Controls {
   private lastX = 0;
   private lastY = 0;
   private moved = false;
+  private nudge = 0;
   private eyeY = EYE_HEIGHT;
   private bob = 0;
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -82,10 +87,15 @@ export class Controls {
     this.yaw -= dx * k;
     this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.35, 1.35);
     this.touched();
+    this.nudge += Math.abs(dx) + Math.abs(dy);
+    if (this.nudge < 24) return;
+    this.nudge = 0;
+    this.onInput?.();
   }
 
   private onPointerDown = (e: PointerEvent) => {
     if (!this.enabled) return;
+    this.nudge = 0;
     if (e.pointerType === 'mouse' && !this.locked && e.button === 0) {
       // A click asks for Pointer Lock; dragging before it is granted still looks.
       this.canvas.requestPointerLock?.()?.catch?.(() => {});
@@ -130,6 +140,7 @@ export class Controls {
     if (this.typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.code;
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(k)) {
+      if (!e.repeat) this.onInput?.();
       this.keys.add(k);
       if (k.startsWith('Arrow')) e.preventDefault();
       this.touched();
@@ -143,6 +154,7 @@ export class Controls {
   private onStickDown = (e: PointerEvent) => {
     e.preventDefault();
     this.stickId = e.pointerId;
+    this.onInput?.();
     this.joystick.setPointerCapture?.(e.pointerId);
     this.onStickMove(e);
   };
@@ -192,7 +204,7 @@ export class Controls {
   }
 
   update(dt: number) {
-    if (!this.enabled) return;
+    if (!this.enabled || this.frozen) return;
     let fx = 0;
     let fz = 0;
     const k = this.keys;

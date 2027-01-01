@@ -65,6 +65,14 @@ export function birdCount(p: number): number {
   return Math.round(2 + 16 * smoothstep(0.05, 1, p));
 }
 
+/**
+ * How far the meadow has run, metres. Follows the spring's green through the
+ * month, then spills over the hills as the jungle closes, past every edge.
+ */
+export function landRadius(p: number): number {
+  return p <= 0 ? 0 : greenRadius(p) + 150 * smoothstep(0.66, 0.96, p);
+}
+
 /** Radius of the patch of life around a planted tree, metres. */
 export const TREE_PATCH = 7.5;
 
@@ -107,8 +115,8 @@ export interface Planted {
 export function lifeAt(x: number, z: number, p: number, trees: readonly Planted[]): number {
   if (p <= 0 && trees.length === 0) return 0;
   const r = Math.hypot(x, z);
-  const edgeWobble = (fbm2(x * 0.06, z * 0.06) - 0.5) * 16;
-  const g = greenRadius(p);
+  const edgeWobble = (fbm2(x * 0.06, z * 0.06) - 0.5) * 16 + (valueNoise(x * 0.21 + 7, z * 0.21) - 0.5) * 5;
+  const g = landRadius(p);
   let spring = p > 0 ? smoothstep(g, g - 16, r + edgeWobble) : 0;
   // A damp ring around the pool is always green once there is water.
   const wr = waterRadius(p);

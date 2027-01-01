@@ -3,6 +3,7 @@
 // uniforms that every shader in the world reads. Nothing else picks colours
 // for the land, the plants, the light, the water or the sky.
 import * as THREE from 'three';
+import { stageLook } from '../logic';
 
 interface Key {
   // Sky and air
@@ -312,36 +313,70 @@ const STAGES: Stage[] = [
 const NAMES = Object.keys(STAGES[0].colors) as (keyof Key)[];
 const uniformName = (k: string) => 'c' + k[0].toUpperCase() + k.slice(1);
 
+/**
+ * Colours of everything that grows. They come as a pair, old and new, so a
+ * stage's colours can sweep over the land as a wave: `btK` picks between them
+ * at each spot (see waveMix in toon.ts). Everywhere else the two are equal.
+ */
+const LAND = new Set<keyof Key>(['grassA', 'grassB', 'grassTip', 'dry', 'moss', 'leafShade', 'leafLight', 'leaf2Shade', 'leaf2Light', 'palmShade', 'palmLight', 'tallShade', 'tallLight', 'bloomShade', 'bloomLight']);
+
 type PaletteUniforms = Record<string, THREE.IUniform<THREE.Color>>;
 
 /** Uniforms cSkyTop, cSandA, ... Mutated in place, shared by every material. */
-export const PAL: PaletteUniforms = Object.fromEntries(NAMES.map((n) => [uniformName(n), { value: new THREE.Color() }]));
+export const PAL: PaletteUniforms = Object.fromEntries(
+  NAMES.flatMap((n) => (LAND.has(n) ? [`${uniformName(n)}Old`, `${uniformName(n)}New`] : [uniformName(n)]).map((u) => [u, { value: new THREE.Color() }])),
+);
 
 /** Declarations of every palette uniform, for shaders. */
-export const PALETTE_GLSL = NAMES.map((n) => `uniform vec3 ${uniformName(n)};`).join('\n');
+export const PALETTE_GLSL = `float btK = 1.0;\n${NAMES.map((n) => {
+  const u = uniformName(n);
+  return LAND.has(n) ? `uniform vec3 ${u}Old;\nuniform vec3 ${u}New;\n#define ${u} mix(${u}Old, ${u}New, btK)` : `uniform vec3 ${u};`;
+}).join('\n')}`;
 
 /** Light settings that go with the colours. */
 export const mood = { elevation: 40, haze: 0.15 };
 
-const a = new THREE.Color();
-const b = new THREE.Color();
+interface Look {
+  colors: Record<keyof Key, THREE.Color>;
+  elevation: number;
+  haze: number;
+}
 
-/** Blend the stage keys for progress `p` into the uniforms. */
-export function setPalette(p: number): void {
+/** The blended look at progress `p`. */
+function lookAt(p: number): Look {
+  const q = stageLook(p);
   let i = 0;
-  while (i < STAGES.length - 2 && p > STAGES[i + 1].at) i++;
+  while (i < STAGES.length - 2 && q > STAGES[i + 1].at) i++;
   const s0 = STAGES[i];
   const s1 = STAGES[i + 1];
-  const t = Math.min(1, Math.max(0, (p - s0.at) / (s1.at - s0.at)));
+  const t = Math.min(1, Math.max(0, (q - s0.at) / (s1.at - s0.at)));
   const mix = (x: number, y: number) => x + (y - x) * t;
+  const colors = Object.fromEntries(NAMES.map((n) => [n, new THREE.Color(s0.colors[n]).lerp(new THREE.Color(s1.colors[n]), t)])) as Look['colors'];
+  colors.sun.multiplyScalar(mix(s0.sunPower, s1.sunPower));
+  colors.shade.multiplyScalar(mix(s0.shadePower, s1.shadePower));
+  colors.bounce.multiplyScalar(mix(s0.shadePower, s1.shadePower) * 0.8);
+  return { colors, elevation: mix(s0.elevation, s1.elevation), haze: mix(s0.haze, s1.haze) };
+}
+
+/** Write the look at progress `p` into the uniforms. */
+export function setPalette(p: number): void {
+  blendPalette(p, p, 1, false);
+}
+
+/** Part way `t` from the look at progress `a` to the one at `b`. With `wave`, living colours are left as a pair for it to pick from. */
+export function blendPalette(a: number, b: number, t: number, wave: boolean): void {
+  const from = lookAt(a);
+  const to = lookAt(b);
   for (const n of NAMES) {
-    PAL[uniformName(n)].value.copy(a.set(s0.colors[n])).lerp(b.set(s1.colors[n]), t);
+    const u = uniformName(n);
+    if (LAND.has(n)) {
+      PAL[`${u}Old`].value.copy(from.colors[n]);
+      PAL[`${u}New`].value.copy(to.colors[n]);
+      if (!wave) for (const k of ['Old', 'New']) PAL[u + k].value.copy(from.colors[n]).lerp(to.colors[n], t);
+    } else PAL[u].value.copy(from.colors[n]).lerp(to.colors[n], t);
   }
-  PAL.cSun.value.multiplyScalar(mix(s0.sunPower, s1.sunPower));
-  PAL.cShade.value.multiplyScalar(mix(s0.shadePower, s1.shadePower));
-  PAL.cBounce.value.multiplyScalar(mix(s0.shadePower, s1.shadePower) * 0.8);
-  mood.elevation = mix(s0.elevation, s1.elevation);
-  mood.haze = mix(s0.haze, s1.haze);
+  mood.elevation = from.elevation + (to.elevation - from.elevation) * t;
+  mood.haze = from.haze + (to.haze - from.haze) * t;
 }
 
 /** Flower colours, chosen to sit together over every green. */

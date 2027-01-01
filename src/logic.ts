@@ -41,6 +41,35 @@ export function stageFor(p: number): Stage {
   return 'Jungle';
 }
 
+// [progress, how far along the looks in palette.ts]. The looks are composed at
+// 0, 0.1, 0.3, 0.6 and 1. Two rows with the same progress are a stage's first
+// day: sky and leaves tip over at once, then deepen until the stage is full.
+const LOOK: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0, 0.045],
+  [0.1, 0.1],
+  [STAGE_STARTS[0], 0.13],
+  [STAGE_STARTS[0], 0.23],
+  [0.3, 0.3],
+  [STAGE_STARTS[1], 0.34],
+  [STAGE_STARTS[1], 0.51],
+  [0.6, 0.6],
+  [STAGE_STARTS[2], 0.68],
+  [STAGE_STARTS[2], 0.89],
+  [1, 1],
+];
+
+/** Where on the run of composed looks the world stands at progress `p`, 0..1. */
+export function stageLook(p: number): number {
+  if (p <= 0) return 0;
+  for (let i = LOOK.length - 2; i >= 0; i--) {
+    const [a, la] = LOOK[i];
+    const [b, lb] = LOOK[i + 1];
+    if (b > a && p >= a) return la + (lb - la) * Math.min(1, (p - a) / (b - a));
+  }
+  return 1;
+}
+
 /** How far green land reaches from the spring, in metres. At 1 it covers the whole map. */
 export function greenRadius(p: number): number {
   return p <= 0 ? 0 : 12 + p * 82;

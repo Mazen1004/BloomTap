@@ -4,9 +4,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { greenRadius, nearestOnStream, POOL_LEVEL, treePlacement, type TreePlacement } from '../logic';
+import { greenRadius, nearestOnStream, POOL_LEVEL, stageFor, treePlacement, type Stage as StageName, type TreePlacement } from '../logic';
 import { FrameMonitor, pickTier, stepDown, tierSettings, type Tier, type TierSettings } from '../quality';
-import { smoothstep } from '../ecology';
+import { landRadius, smoothstep } from '../ecology';
 import { START } from '../layout';
 import { poolEdge, streamWaterAt } from '../terrain';
 import { Controls, EYE_HEIGHT, type Obstacle } from './controls';
@@ -16,12 +16,13 @@ import { Grass } from './grass';
 import { Ground } from './ground';
 import { Horizon } from './horizon';
 import { Life } from './life';
-import { setPalette } from './palette';
+import { blendPalette, setPalette } from './palette';
 import { Props, deckAt } from './props';
+import { Director, planTreeShot, planView, stayPut, type Pose, type Shot, type Stage } from './reward';
 import { Scatter } from './scatter';
 import { SkySystem } from './sky';
 import { shared } from './toon';
-import { Trees } from './trees';
+import { Trees, type WildTree } from './trees';
 import { Water } from './water';
 
 export type Mode = 'walk' | 'flying' | 'overview';
@@ -46,6 +47,9 @@ export interface StateContext {
   count: number;
   goal: number;
   trees: TreePlacement[];
+  /** Trees nobody planted, now and before the newest one. */
+  wild: WildTree[];
+  prevWild: WildTree[];
   field: Field;
   /** Progress just before the newest tree, when it is growing (else = p). */
   prevP: number;
@@ -57,14 +61,23 @@ export interface FrameContext {
   time: number;
   dt: number;
   camera: THREE.PerspectiveCamera;
+  /** Where the eye is: the player, or the camera while it admires a new tree. */
   player: THREE.Vector3;
   mode: Mode;
+}
+
+/** A new stage has begun and its moment starts now. */
+export interface StageMoment {
+  stage: StageName;
+  /** The month's goal is reached. */
+  final: boolean;
 }
 
 export class World {
   readonly ready: Promise<void>;
   readonly controls: Controls;
   onModeChange?: (mode: Mode) => void;
+  onStageUp?: (m: StageMoment) => void;
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -122,6 +135,7 @@ export class World {
       waterDepth: (x, z) => this.waterDepth(x, z),
       obstacles: (x, z) => this.nearObstacles(x, z),
     });
+    this.controls.onInput = this.comeBack;
     this.applyTier();
     this.startCamera(opts.cam);
 
@@ -288,14 +302,24 @@ export class World {
     for (let i = 0; i < count; i++) this.planted.push(treePlacement(i, goal));
     const prevP = grew ? Math.max(0, (count - 1) / goal) : progress;
     const prevTrees = grew ? this.planted.slice(0, -1) : this.planted;
-    setPalette(progress);
+    this.director.release();
+    this.grow = null;
+    this.moment = null;
+    this.pendingMoment = grew && (stageFor(prevP) !== stageFor(progress) || (progress >= 1 && prevP < 1)) ? { stage: stageFor(progress), final: progress >= 1, from: prevP } : null;
+    shared.uWave.value.w = 0;
+    // A new stage's colours wait for its moment. The first tree's come with it.
+    if (this.pendingMoment && prevP > 0) setPalette(prevP);
+    else setPalette(progress);
     shared.uProgress.value = progress;
     shared.uGreenR.value = greenRadius(progress);
+    shared.uLandR.value = landRadius(progress);
     shared.uPoolLevel.value = POOL_LEVEL;
-    const occluders = [...(this.trees?.occluders(this.planted) ?? []), ...(this.props?.occluders(progress) ?? [])];
-    this.field.bake(progress, this.planted, Math.min(prevP, progress), prevTrees, occluders);
+    const wild = this.trees?.wild(progress, this.planted) ?? [];
+    const prevWild = grew ? (this.trees?.wild(prevP, prevTrees) ?? []) : wild;
+    const occluders = [...(this.trees?.occluders(this.planted, wild) ?? []), ...(this.props?.occluders(progress) ?? [])];
+    this.field.bake(progress, [...this.planted, ...wild], Math.min(prevP, progress), [...prevTrees, ...prevWild], occluders);
     this.ground.update(progress);
-    const ctx: StateContext = { p: progress, count, goal, trees: this.planted, field: this.field, prevP: Math.min(prevP, progress), growing: grew };
+    const ctx: StateContext = { p: progress, count, goal, trees: this.planted, wild, prevWild, field: this.field, prevP: Math.min(prevP, progress), growing: grew };
     for (const sys of this.systems) sys.setState?.(ctx);
     this.collectObstacles();
     if (this.pendingCam) {
@@ -357,8 +381,10 @@ export class World {
       f.orbit = 40 + 13 * smoothstep(0, 1, this.state.p);
       f.from.copy(this.camera.position);
       f.fromQ.copy(this.camera.quaternion);
+      this.director.release();
       if (document.pointerLockElement) document.exitPointerLock();
     }
+    this.controls.frozen = false;
     this.setMode('flying');
   }
 
@@ -379,7 +405,11 @@ export class World {
       textures: i.memory.textures,
       tier: this.tier,
       /** Seconds since the newest tree began to spring up, or null. */
-      growing: this.growAnim ? +this.growAnim.t.toFixed(2) : null,
+      growing: this.grow ? +this.grow.t.toFixed(2) : null,
+      /** Seconds into a new stage's moment, or null. */
+      moment: this.moment ? +this.moment.t.toFixed(2) : null,
+      /** True while the camera is away from the player. */
+      away: this.director.away,
       fps: Math.round(this.fps),
       mode: this.mode,
       player: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) },
@@ -396,42 +426,142 @@ export class World {
     this.onModeChange?.(m);
   }
 
-  private growAnim: { t: number; tree: TreePlacement; wait: number } | null = null;
+  // ---------------------------------------------------------------------------
+  // A tree is planted, a stage begins
+
+  private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private director = new Director();
+  /** The newest tree springing up: `wait` seconds in it pops, `hold` is when the shot is over. */
+  private grow: { t: number; tree: TreePlacement; wait: number; hold: number } | null = null;
+  private pendingMoment: { stage: StageName; final: boolean; from: number } | null = null;
+  private moment: { stage: StageName; final: boolean; from: number; t: number; shown: boolean } | null = null;
+
+  /** True from a stage's first tree until its moment begins: the HUD waits too. */
+  get stagePending(): boolean {
+    return this.pendingMoment !== null;
+  }
+
+  /** What the camera planner needs to know about the land as it stands. */
+  private stage(): Stage {
+    return {
+      blockers: [...(this.trees?.blockers() ?? []), ...(this.scatter?.blockers() ?? []), ...(this.props?.blockers() ?? [])],
+      ground: (x, z) => this.field.heightAt(x, z),
+      sun: shared.uSunDir.value,
+    };
+  }
+
+  /** The view from the player's eyes. */
+  private ownView(): Pose {
+    const c = new THREE.PerspectiveCamera();
+    this.controls.apply(c);
+    return { position: c.position, quaternion: c.quaternion };
+  }
+
+  /** Send the camera to a shot, or home with null. A cut when the system asks for less motion. */
+  private fly(shot: Shot | null, seconds: number) {
+    const now = this.director.away ? { position: this.camera.position, quaternion: this.camera.quaternion } : this.ownView();
+    this.director.go(now, this.ownView(), shot, this.reducedMotion ? 0 : seconds, this.stage());
+    this.controls.frozen = shot !== null;
+  }
 
   /** The newest tree springs up and life spreads out from its foot. */
   private startGrow(tree: TreePlacement) {
     shared.uGrow.value.set(tree.x, tree.z, 0, 1);
-    let wait = 0.25;
-    // Turn toward it if it's out of view.
-    if (this.mode === 'walk') {
-      const p = this.controls.position;
-      const want = Math.atan2(-(tree.x - p.x), -(tree.z - p.z));
-      let d = want - this.controls.yaw;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      const halfFov = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect) * 0.8;
-      if (Math.abs(d) > halfFov) {
-        const to = this.controls.yaw + d;
-        // A sweeping turn, or a cut when the system asks for less motion.
-        if (this.reducedMotion) this.controls.yaw = to;
-        else {
-          this.turn = { from: this.controls.yaw, to, t: 0 };
-          wait = 1.1;
-        }
-      }
+    this.grow = { t: 0, tree, wait: 0.25, hold: 4.4 };
+    const hero = this.trees?.hero;
+    if (!hero || this.mode !== 'walk') return;
+    const stage = this.stage();
+    const own = this.ownView();
+    const stay = stayPut(own, hero, this.camera, stage);
+    if (stay) {
+      this.director.hold(stay.ducks);
+      return;
     }
-    this.growAnim = { t: 0, tree, wait };
+    this.trees!.holdNewest = true;
+    this.fly(planTreeShot(hero, own.position, this.camera, stage), 1.35);
+    this.grow.wait = this.reducedMotion ? 0.3 : 1.2;
   }
 
-  private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Any input takes the player straight back. */
+  private comeBack = () => {
+    if (!this.director.away || this.director.homeward) return;
+    this.fly(null, 0.5);
+  };
 
   /** The beat where it pops out of the ground. */
   private popTree(tree: TreePlacement) {
     const c = this.trees?.startPop();
     if (c) this.bursts?.fire(c.at, new THREE.Vector3(tree.x, this.field.heightAt(tree.x, tree.z), tree.z), c.spread);
-    if (this.props) this.props.popping = true;
+    // A landmark that needs no moment of its own follows while the player can see it.
+    if (this.props && !this.pendingMoment && !this.director.away) this.props.pop(1.5);
   }
 
-  private turn: { from: number; to: number; t: number } | null = null;
+  private updateGrow(dt: number) {
+    const g = this.grow;
+    if (!g) return;
+    const before = g.t;
+    g.t += dt;
+    if (before < g.wait && g.t >= g.wait) this.popTree(g.tree);
+    const u = Math.max(0, g.t - g.wait - 0.3);
+    shared.uGrow.value.z = u * 2.6 + u * u * 0.9;
+    if (before < g.wait + g.hold && g.t >= g.wait + g.hold) {
+      if (this.pendingMoment) this.startMoment();
+      else {
+        this.fly(null, 1.6);
+        this.director.letGo();
+        this.props?.pop(0.9);
+      }
+    }
+    if (u > 5.5) {
+      shared.uGrow.value.w = 0;
+      this.grow = null;
+      if (this.trees) this.trees.holdNewest = false;
+    }
+  }
+
+  /** A new stage: its name goes up, its colours sweep over the land and its landmark arrives. */
+  private startMoment() {
+    const m = (this.moment = { ...this.pendingMoment!, t: 0, shown: false });
+    this.pendingMoment = null;
+    this.onStageUp?.({ stage: m.stage, final: m.final });
+    const view = this.props?.vista(m.stage, m.final);
+    // Only if the player is still watching.
+    if (this.director.away && !this.director.homeward && view) {
+      this.fly(planView(view.eye, view.target, view.radius, this.camera, this.stage()), 1.7);
+    } else if (this.mode === 'walk' && !view) this.director.letGo();
+  }
+
+  private updateMoment(dt: number) {
+    const m = this.moment;
+    if (!m) return;
+    m.t += dt;
+    const p = this.state.p;
+    const wave = shared.uWave.value;
+    const tree = this.planted[this.planted.length - 1];
+    const colours = m.from > 0;
+    if (this.reducedMotion) {
+      // The colours change softly where they are.
+      if (colours) blendPalette(m.from, p, smoothstep(0.1, 1.9, m.t), false);
+    } else {
+      const u = Math.max(0, m.t - 0.5);
+      wave.set(tree.x, tree.z, u * 9 + u * u * 11, 1 - smoothstep(3.2, 3.9, u));
+      if (colours) blendPalette(m.from, p, smoothstep(0.4, 3, m.t), true);
+    }
+    this.sky.setState();
+    if (!m.shown && m.t > (this.reducedMotion ? 0.4 : 1.5)) {
+      m.shown = true;
+      const at = this.props?.pop(0);
+      if (at) this.bursts?.fire(at, at, m.final ? 6 : 3);
+    }
+    if (m.t > (m.final ? 7 : 5)) {
+      wave.w = 0;
+      setPalette(p);
+      this.sky.setState();
+      this.moment = null;
+      this.fly(null, 1.8);
+      this.director.letGo();
+    }
+  }
 
   /** Restart the render loop if it stopped. */
   private kick() {
@@ -447,7 +577,7 @@ export class World {
       return;
     }
     requestAnimationFrame(this.loop);
-    const idle = now - this.controls.lastInput > 20_000 && !this.growAnim && this.mode !== 'flying' && !this.controls.moving;
+    const idle = now - this.controls.lastInput > 20_000 && !this.grow && !this.moment && !this.director.away && this.mode !== 'flying' && !this.controls.moving;
     // Idle: about 30 fps is plenty.
     if (idle && now - this.lastRender < 30) return;
     const dt = Math.min(0.1, (now - this.last) / 1000);
@@ -470,8 +600,9 @@ export class World {
     shared.uTime.value = this.time;
     this.updateCamera(dt);
     const player = this.controls.position;
-    shared.uPlayer.value.set(player.x, player.y - EYE_HEIGHT, player.z);
-    const ctx: FrameContext = { time: this.time, dt, camera: this.camera, player, mode: this.mode };
+    const eye = this.director.away && this.mode === 'walk' ? this.camera.position : player;
+    shared.uPlayer.value.set(eye.x, eye.y - EYE_HEIGHT, eye.z);
+    const ctx: FrameContext = { time: this.time, dt, camera: this.camera, player: eye, mode: this.mode };
     for (const sys of this.systems) sys.update?.(ctx);
     this.renderer.info.reset();
     if (this.composer) this.composer.render();
@@ -479,28 +610,16 @@ export class World {
   }
 
   private updateCamera(dt: number) {
-    if (this.growAnim) {
-      const g = this.growAnim;
-      const before = g.t;
-      g.t += dt;
-      if (before < g.wait && g.t >= g.wait) this.popTree(g.tree);
-      const u = Math.max(0, g.t - g.wait - 0.3);
-      shared.uGrow.value.z = u * 2.6 + u * u * 0.9;
-      if (u > 5.5) {
-        shared.uGrow.value.w = 0;
-        this.growAnim = null;
-      }
-    }
-    if (this.turn) {
-      const t = this.turn;
-      t.t += dt / 1.3;
-      const k = smoothstep(0, 1, Math.min(1, t.t));
-      this.controls.yaw = t.from + (t.to - t.from) * k;
-      if (t.t >= 1) this.turn = null;
+    this.updateGrow(dt);
+    this.updateMoment(dt);
+    if (this.director.update(dt)) {
+      if (this.trees) this.trees.dirty = true;
+      if (this.scatter) this.scatter.dirty = true;
     }
     if (this.mode === 'walk') {
       this.controls.update(dt);
       this.controls.apply(this.camera);
+      this.director.apply(this.camera, this.time, this.reducedMotion);
       return;
     }
     const f = this.flight;
@@ -518,8 +637,9 @@ export class World {
     f.t = this.reducedMotion ? 1 : Math.min(1, f.t + dt / 2.4);
     const k = smoothstep(0, 1, f.dir === 1 ? f.t : 1 - f.t);
     this.controls.apply(this.camera);
-    const walkPos = this.camera.position.clone();
-    const walkQ = this.camera.quaternion.clone();
+    // Up from wherever the camera was, down to the player.
+    const walkPos = f.dir === 1 ? f.from : this.camera.position.clone();
+    const walkQ = f.dir === 1 ? f.fromQ : this.camera.quaternion.clone();
     const lift = Math.sin(k * Math.PI) * 12;
     this.camera.position.lerpVectors(walkPos, orbit, k);
     this.camera.position.y += lift;

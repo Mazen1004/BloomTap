@@ -124,12 +124,86 @@ export function rocks(v: number): THREE.BufferGeometry {
   return m.build();
 }
 
-export function bush(v: number): THREE.BufferGeometry {
+/** One small five-petalled blossom facing along `n`. */
+function floret(m: Model, at: THREE.Vector3, n: THREE.Vector3, size: number, spin: number, tone: number, sway: number) {
+  const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), n);
+  const d = { kind: KIND.petal, sway };
+  const P = (a: number, r: number, up: number) => V(Math.cos(a) * r, up, Math.sin(a) * r).multiplyScalar(size).applyQuaternion(q).add(at);
+  for (let k = 0; k < 5; k++) {
+    const a = spin + k * 1.2566;
+    const nn = n.clone().addScaledVector(P(a, 1, 0).sub(at).normalize(), 0.25).normalize();
+    const v = [P(a, 0.08, 0.06), P(a - 0.42, 0.72, 0.16), P(a + 0.42, 0.72, 0.16), P(a, 1.02, 0.1)].map((p, i) => m.vert(p, nn, grad(i ? tone + 0.06 * i : tone - 0.3), d));
+    m.idx.push(v[0], v[2], v[1], v[1], v[2], v[3]);
+  }
+  m.add(ico(0), new THREE.Matrix4().compose(P(0, 0, 0.14), q, V(size * 0.24, size * 0.16, size * 0.24)), hex('#ffd24a'), { sway });
+}
+
+/** A mound of leaf clumps built like the tree crowns. v = 1 carries bunches of blossom. `far`: fewer, larger leaves. */
+export function bush(v: number, far = false): THREE.BufferGeometry {
   const m = new Model();
-  const q = (x: number, y: number, z: number, r: number, k = 0.85): Puff => ({ c: V(x, y, z), r: V(r, r * k, r) });
-  const puffs = v === 0 ? [q(0, 0.42, 0, 0.62), q(0.55, 0.3, 0.16, 0.44), q(-0.5, 0.32, -0.1, 0.46), q(0.08, 0.34, 0.52, 0.42)] : [q(0, 0.5, 0, 0.52, 1.05), q(0.42, 0.32, -0.2, 0.42), q(-0.36, 0.3, 0.24, 0.4)];
-  crown(m, m, puffs, { kind: v ? KIND.palm : KIND.leaf, seed: 31 + v, detail: 1, leaves: 11, leafSize: 0.27, sway: 0.05, accent: { kind: KIND.petal, share: v === 1 ? 0.5 : 0.0 } });
+  const rnd = mulberry32(61 + v * 7);
+  const q = (x: number, y: number, z: number, r: number): Puff => ({ c: V(x, y, z), r: V(r, r * 0.84, r) });
+  // A tall clump in the middle, a loose ring of smaller ones leaning on it.
+  const puffs = v === 0 ? [q(0.02, 0.58, 0, 0.44), q(-0.3, 0.42, -0.24, 0.36)] : [q(0, 0.66, 0, 0.4), q(0.26, 0.5, -0.24, 0.34)];
+  const ring = v === 0 ? 7 : 6;
+  for (let i = 0; i < ring; i++) {
+    const a = (i / ring) * 6.283 + rnd() * 0.5;
+    const d = (v === 0 ? 0.56 : 0.44) + rnd() * 0.16;
+    puffs.push(q(Math.cos(a) * d, 0.2 + rnd() * 0.16, Math.sin(a) * d, 0.27 + rnd() * 0.09));
+  }
+  const kind = v ? KIND.palm : KIND.leaf;
+  crown(m, m, puffs, { kind, seed: 31 + v, detail: far ? 1 : 2, leaves: far ? 11 : 34, leafSize: far ? 0.25 : 0.15, sway: 0.05 });
+  if (v === 1) {
+    for (let i = 0; i < 46; i++) {
+      const u = V(Math.cos(i * 2.4) * Math.sqrt(1 - (1 - (i + 0.5) / 60) ** 2), 1 - (i + 0.5) / 60, Math.sin(i * 2.4) * Math.sqrt(1 - (1 - (i + 0.5) / 60) ** 2));
+      // Bunches: blossom only where the noise of the spiral says so.
+      if (Math.sin(u.x * 5.1 + 1) + Math.sin(u.z * 5.7 - 0.6) + 0.5 * Math.sin(u.y * 9) < 0.25) continue;
+      // Out to the surface of the clumps along this direction.
+      let t = 0;
+      for (const p of puffs) {
+        const o = V(0, 0.34, 0).sub(p.c);
+        const a = (u.x / p.r.x) ** 2 + (u.y / p.r.y) ** 2 + (u.z / p.r.z) ** 2;
+        const b = (o.x * u.x) / p.r.x ** 2 + (o.y * u.y) / p.r.y ** 2 + (o.z * u.z) / p.r.z ** 2;
+        const c = (o.x / p.r.x) ** 2 + (o.y / p.r.y) ** 2 + (o.z / p.r.z) ** 2 - 1;
+        const disc = b * b - a * c;
+        if (disc > 0) t = Math.max(t, (-b + Math.sqrt(disc)) / a);
+      }
+      if (t <= 0) continue;
+      const at = V(0, 0.34, 0).addScaledVector(u, t + 0.045);
+      const n = u.clone().lerp(V(0, 1, 0), 0.25).normalize();
+      const side = V().crossVectors(n, V(0.3, 0.2, 1)).normalize();
+      const up = V().crossVectors(side, n);
+      for (let k = 0; k < (far ? 1 : 3); k++) {
+        const a = k * 2.094 + i;
+        const size = far ? 0.13 : 0.07 + rnd() * 0.02;
+        const c = at.clone();
+        if (!far) c.addScaledVector(side, Math.cos(a) * 0.075).addScaledVector(up, Math.sin(a) * 0.075);
+        floret(m, c, n, size, rnd() * 6, 0.72 + rnd() * 0.25, 0.05);
+      }
+    }
+  }
   return m.build();
+}
+
+/** A tulip: a plump closed cup of five petals with a scalloped rim. */
+function cup(m: Model, at: THREE.Vector3, k: number, spin: number) {
+  const n = 10;
+  const rows: [number, number, number][] = [[0.016, 0, 0.25], [0.064, 0.045, 0.6], [0.06, 0.1, 0.85]];
+  const base = m.count;
+  for (const [r, y, tone] of rows) {
+    for (let i = 0; i <= n; i++) {
+      const a = spin + (i / n) * 6.2832;
+      const tip = i % 2 ? 1 : 0;
+      const top = y > 0.09;
+      const rr = (r + (tip ? 0 : -0.006)) * k;
+      const p = at.clone().add(V(Math.cos(a) * rr, (y + (top ? tip * 0.045 - 0.012 : 0)) * k, Math.sin(a) * rr));
+      m.vert(p, V(Math.cos(a), y > 0.05 ? 0.35 : -0.3, Math.sin(a)).normalize(), grad(tone + (tip ? 0.08 : -0.12)), { kind: KIND.petal, sway: 0.13 });
+    }
+  }
+  for (let j = 0; j < 2; j++) for (let i = 0; i < n; i++) {
+    const a = base + j * (n + 1) + i;
+    m.idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
+  }
 }
 
 /** Round daisy, cupped tulip or a tall flower spike. Petals take the instance's colour. */
@@ -137,7 +211,7 @@ export function flower(v: number): THREE.BufferGeometry {
   const m = new Model();
   const stem = (x: number, z: number, h: number, lx: number, lz: number) => {
     const top = V(x + lx, h, z + lz);
-    m.tube([V(x, -0.03, z), V(x + lx * 0.3, h * 0.5, z + lz * 0.3), top], [0.014, 0.012, 0.011], 3, (t) => grad(0.2 + 0.4 * t), { kind: KIND.stalk, swayAt: (t) => 0.13 * t * t });
+    m.tube([V(x, -0.03, z), V(x + lx * 0.3, h * 0.5, z + lz * 0.3), top], [0.02, 0.018, 0.017], 4, (t) => grad(0.45 + 0.55 * t), { kind: KIND.stalk, swayAt: (t) => 0.13 * t * t });
     return top;
   };
   const petal = (at: THREE.Vector3, az: number, tilt: number, len: number, w: number, tone: number) => {
@@ -163,10 +237,10 @@ export function flower(v: number): THREE.BufferGeometry {
       m.add(ico(0), place(top.clone().add(V(0, 0.012, 0)), [0, 0, 0], V(0.044 * s, 0.03 * s, 0.044 * s)), hex('#ffc93c'), { sway: 0.13 });
     }
   } else if (v === 1) {
-    for (const [x, z, h, lx, lz] of [[0, 0, 0.36, 0.02, 0.02], [0.13, -0.06, 0.28, 0.04, -0.02], [-0.1, 0.08, 0.26, -0.03, 0.02]] as const) {
+    for (const [x, z, h, lx, lz, k] of [[0, 0, 0.38, 0.02, 0.02, 1], [0.13, -0.06, 0.29, 0.04, -0.02, 0.9], [-0.1, 0.08, 0.26, -0.03, 0.02, 0.84]] as const) {
       const top = stem(x, z, h, lx, lz);
-      for (let i = 0; i < 5; i++) petal(top, i * 1.2566, 1.02, 0.13, 0.105, 0.72 + (i % 2) * 0.16);
-      blade(m, V(x, 0, z), x * 20 + 1, 0.2, 0.06, 1.5, 0.7, { kind: KIND.stalk, rows: 2, sway: 0.08 });
+      cup(m, top.clone().add(V(0, -0.012, 0)), k, x * 9);
+      for (const s of [1, 4]) blade(m, V(x, 0, z), x * 20 + s, 0.22, 0.075, 1.5, 0.7, { kind: KIND.stalk, rows: 2, t0: 0.3, t1: 1, sway: 0.08 });
     }
   } else {
     const top = stem(0, 0, 0.3, 0.02, 0);

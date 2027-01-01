@@ -1,5 +1,6 @@
 // A thin wrapper over InstancedMesh: fill, tint, finish.
 import * as THREE from 'three';
+import { popDepth } from './toon';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const q = new THREE.Quaternion();
@@ -16,7 +17,7 @@ export class Instances {
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
     readonly capacity: number,
-    o: { cast?: boolean; receive?: boolean } = {},
+    o: { cast?: boolean; receive?: boolean; pops?: boolean } = {},
   ) {
     // Own copy of the attribute list, so several instance sets can share one model.
     const g = new THREE.BufferGeometry();
@@ -28,6 +29,7 @@ export class Instances {
     this.mesh.castShadow = o.cast ?? true;
     this.mesh.receiveShadow = o.receive ?? true;
     this.mesh.frustumCulled = false;
+    if (o.pops) this.mesh.customDepthMaterial = popDepth;
     this.mesh.count = 0;
     this.mesh.visible = false;
     parent.add(this.mesh);
@@ -78,6 +80,8 @@ export class ViewCone {
   private x = 0;
   private z = -1;
   private edge = -1;
+  /** Looking down at your feet, the land further off is out of the picture. */
+  private reach = Infinity;
   private dir = new THREE.Vector3();
 
   private read(camera: THREE.PerspectiveCamera): number {
@@ -88,11 +92,18 @@ export class ViewCone {
   /** Has the view turned far enough to need a refill? */
   turned(camera: THREE.PerspectiveCamera): boolean {
     const l = this.read(camera);
-    return (this.dir.x * this.x + this.dir.z * this.z) / l < 0.955 || Math.abs(this.dir.y) > 0.6 !== this.edge < -1;
+    return (this.dir.x * this.x + this.dir.z * this.z) / l < 0.955 || Math.abs(this.dir.y) > 0.6 !== this.edge < -1 || this.down(camera) > this.reach || this.down(camera) < this.reach * 0.55;
+  }
+
+  /** How far off the top edge of the picture meets the ground, with room to spare. */
+  private down(camera: THREE.PerspectiveCamera): number {
+    const top = Math.asin(THREE.MathUtils.clamp(-this.dir.y, -1, 1)) - (camera.fov * Math.PI) / 360;
+    return top > 0.12 ? 9 + Math.max(2.4, camera.position.y + 2) / Math.tan(top) : Infinity;
   }
 
   set(camera: THREE.PerspectiveCamera) {
     const l = this.read(camera);
+    this.reach = this.down(camera) * 1.2;
     this.x = this.dir.x / l;
     this.z = this.dir.z / l;
     const half = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) + 0.5;
@@ -101,6 +112,6 @@ export class ViewCone {
   }
 
   behind(dx: number, dz: number, distance: number): boolean {
-    return (dx * this.x + dz * this.z) / distance < this.edge;
+    return distance > this.reach || (dx * this.x + dz * this.z) / distance < this.edge;
   }
 }

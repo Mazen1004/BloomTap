@@ -44,6 +44,8 @@ void main() {
   if (uStream < 0.5 && vFlow.z > 0.5) discard;
   float depth = vW2.y - sampleField(vW2.xz).x;
   if (depth < 0.0) discard;
+  // Fades in over a pixel or two, so the shore has no steps.
+  float shore = smoothstep(0.0, max(fwidth(depth) * 1.6, 0.015), depth);
   float t = uTime;
   vec2 xz = vW2.xz;
   vec2 q = uStream > 0.5 ? vec2(vFlow.z, vFlow.x - t * 0.8) : xz;
@@ -96,7 +98,7 @@ void main() {
   // The pool melts into the stream at its mouth.
   if (uStream < 0.5 && uMouth.z > 0.0) a *= 1.0 - smoothstep(-1.5, -0.1, vFlow.z) * (1.0 - smoothstep(uMouth.z, uMouth.z + 0.9, distance(xz, uMouth.xy)));
   c = btGrade(btHaze(c * mix(vec3(1.0), cSun, 0.35), vW2));
-  gl_FragColor = vec4(c, a);
+  gl_FragColor = vec4(c, a * shore);
   #include <colorspace_fragment>
 }`;
 
@@ -129,19 +131,47 @@ void main() {
   float s1 = bt_noise(vec2(across * 3.4, d * 0.55 * speed - t * 2.9));
   float s2 = bt_noise(vec2(across * 7.5 + 5.0, d * 0.8 * speed - t * 3.8));
   float s = s1 * 0.65 + s2 * 0.35;
-  // Ragged, lively edges.
-  float e = abs(x) + (bt_noise(vec2(d * 1.6 - t * 3.2, sign(x) * 3.0)) - 0.5) * 0.24;
-  if (e > 0.94) discard;
+  // Lively edges, soft over a pixel or two.
+  float e = abs(x) + (bt_noise(vec2(d * 1.1 - t * 2.6, sign(x) * 3.0)) - 0.5) * 0.2;
+  float a = 1.0 - smoothstep(0.9 - max(fwidth(e) * 1.5, 0.02), 0.9, e);
+  if (a <= 0.0) discard;
   float fall = smoothstep(0.3, 1.0, d);
-  vec3 c = mix(cWaterShallow, cWaterDeep, smoothstep(0.38, 0.62, s) * mix(0.75, 0.42, fall));
-  c = mix(c, cFoam, smoothstep(0.56, 0.7, s) * (0.35 + 0.5 * fall));
-  c = mix(c, cFoam, smoothstep(0.7, 0.86, e) * 0.9);
+  vec3 c = mix(cWaterShallow, cWaterDeep, 0.24 + smoothstep(0.38, 0.62, s) * mix(0.6, 0.4, fall));
+  c = mix(c, cFoam, smoothstep(0.56, 0.7, s) * (0.3 + 0.42 * fall));
+  c = mix(c, cFoam, smoothstep(0.66, 0.84, e) * 0.85);
   // White water where it lands and a bright lip where it turns over.
   float low = smoothstep(uLength - 1.5, uLength - 0.1, d + (s - 0.5) * 1.3);
   c = mix(c, cFoam, low * 0.95);
   c = mix(c, cFoam, smoothstep(0.35, 0.0, abs(d - 0.25)) * 0.3);
-  c *= mix(vec3(1.0), cSun, 0.35) * (0.9 + 0.1 * fall);
-  gl_FragColor = vec4(btGrade(btHaze(c, vW2)), 1.0);
+  // The land's own light: sun on the lip, sky and shade further down the gully.
+  c *= mix(cSun, mix(cSun, cShade + cBounce * 0.4, 0.5), smoothstep(0.2, 2.4, d)) * 0.82 + 0.14;
+  c = mix(c, btSky(vec3(0.0, 0.25, 1.0)), 0.1);
+  gl_FragColor = vec4(btGrade(btHaze(c, vW2)), a);
+  #include <colorspace_fragment>
+}`;
+
+// Mist at the foot of the fall: a few big soft puffs that swell, drift and fade.
+const MIST_VERT = /* glsl */ `
+attribute vec4 aAt; // position, random
+uniform float uWidth;
+varying vec2 vQ;
+varying float vA;
+void main() {
+  vQ = position.xy;
+  float k = fract(uTime * (0.16 + 0.08 * aAt.w) + aAt.w * 7.0);
+  vec3 p = aAt.xyz + vec3(sin(aAt.w * 30.0) * 0.5 * k, k * (0.8 + aAt.w * 0.7), k * 0.5);
+  vA = sin(k * 3.1416);
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  mv.xy += position.xy * (0.45 + 0.75 * k) * (0.5 + 0.5 * uWidth);
+  gl_Position = projectionMatrix * mv;
+}`;
+const MIST_FRAG = /* glsl */ `
+varying vec2 vQ;
+varying float vA;
+void main() {
+  float r = length(vQ);
+  float a = pow(max(0.0, 1.0 - r), 1.6) * vA * 0.34;
+  gl_FragColor = vec4(btGrade(mix(cFoam, cSkyLow, 0.35) * mix(vec3(1.0), cSun, 0.5)), a);
   #include <colorspace_fragment>
 }`;
 
@@ -184,6 +214,7 @@ export class Water implements System {
   private pool: THREE.Mesh;
   private stream: THREE.Mesh;
   private fall: THREE.Mesh;
+  private mist: THREE.Mesh;
   private pads: Instances;
   private flowers: Instances;
   private foam: Instances;
@@ -197,10 +228,19 @@ export class Water implements System {
     const mat = (stream: number) => fxMaterial({ vertex: SURFACE_VERT, fragment: SURFACE_FRAG, side: THREE.FrontSide, uniforms: { uStream: { value: stream }, uFall: this.uFall, uMouth: this.uMouth } });
     this.pool = new THREE.Mesh(new THREE.BufferGeometry(), mat(0));
     this.stream = new THREE.Mesh(new THREE.BufferGeometry(), mat(1));
-    this.fall = new THREE.Mesh(new THREE.BufferGeometry(), fxMaterial({ vertex: FALL_VERT, fragment: FALL_FRAG, transparent: false, depthWrite: true, uniforms: { uLength: this.uLength, uWidth: this.uWidth } }));
+    this.fall = new THREE.Mesh(new THREE.BufferGeometry(), fxMaterial({ vertex: FALL_VERT, fragment: FALL_FRAG, depthWrite: true, uniforms: { uLength: this.uLength, uWidth: this.uWidth } }));
     this.pool.renderOrder = 2;
     this.stream.renderOrder = 1;
-    for (const m of [this.pool, this.stream, this.fall]) {
+    this.fall.renderOrder = 3;
+    const puffs = new THREE.InstancedBufferGeometry();
+    puffs.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    puffs.setIndex([0, 1, 2, 0, 2, 3]);
+    const at = Array.from({ length: 14 }, (_, i) => [FALL.x + (((i * 0.618) % 1) - 0.5) * 2.6, POOL_LEVEL + 0.15, FALL.baseZ + 0.5 + ((i * 0.37) % 1) * 0.5, (i * 0.731) % 1]).flat();
+    puffs.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(at), 4));
+    puffs.instanceCount = 14;
+    this.mist = new THREE.Mesh(puffs, fxMaterial({ vertex: MIST_VERT, fragment: MIST_FRAG, uniforms: { uWidth: this.uWidth } }));
+    this.mist.renderOrder = 5;
+    for (const m of [this.pool, this.stream, this.fall, this.mist]) {
       m.frustumCulled = false;
       scene.add(m);
     }
@@ -223,7 +263,7 @@ export class Water implements System {
     if (key === this.key) return;
     this.key = key;
     const wet = waterRadius(p) > 0;
-    this.pool.visible = this.fall.visible = wet;
+    this.pool.visible = this.fall.visible = this.mist.visible = wet;
     const len = streamLength(p);
     this.stream.visible = len > 0;
     for (const i of [this.pads, this.flowers, this.foam]) i.clear();
