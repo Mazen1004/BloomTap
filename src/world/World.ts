@@ -484,8 +484,11 @@ export class World {
       return;
     }
     this.trees!.holdNewest = true;
-    this.fly(planTreeShot(hero, own.position, this.camera, stage), 1.35);
-    this.grow.wait = this.reducedMotion ? 0.3 : 1.2;
+    const shot = planTreeShot(hero, own.position, this.camera, stage);
+    // Far trees take longer to reach, so the trip never whips past.
+    const seconds = THREE.MathUtils.clamp(0.8 + shot.position.distanceTo(own.position) * 0.024, 1.35, 2.4);
+    this.fly(shot, seconds);
+    this.grow.wait = this.reducedMotion ? 0.3 : seconds - 0.15;
   }
 
   /** Any input takes the player straight back. */
@@ -521,7 +524,7 @@ export class World {
     if (before < g.wait + g.hold && g.t >= g.wait + g.hold) {
       if (this.pendingMoment) this.startMoment();
       else {
-        this.goHome(1.6);
+        this.goHome(THREE.MathUtils.clamp(0.8 + this.camera.position.distanceTo(this.ownView().position) * 0.024, 1.6, 2.4));
         this.props?.pop(0.9);
       }
     }

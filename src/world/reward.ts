@@ -295,13 +295,13 @@ export class Director {
     for (const lift of [0, 1.5, 4, 8, 12]) {
       const ducks = new Set<Ducking>();
       let score = lift * 0.12;
-      for (let i = 1; i < 12; i++) {
-        const p = this.along(a, shot.position, i / 12, lift);
-        if (stage.ground(p.x, p.z) > p.y - 0.8) score += 3;
+      for (let i = 1; i < 24; i++) {
+        const p = this.along(a, shot.position, i / 24, lift);
+        if (stage.ground(p.x, p.z) > p.y - 0.8) score += 1.5;
         for (const b of stage.blockers) {
-          if (clearance(p, b) > 0.6) continue;
+          if (clearance(p, b) > 1.1) continue;
           if (b.duck) ducks.add(b.duck);
-          else score += 3;
+          else score += 1.5;
         }
       }
       for (const d of ducks) if (!shot.ducks.includes(d)) score += 0.35;
