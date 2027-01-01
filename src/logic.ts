@@ -1,4 +1,5 @@
 // Pure functions with no DOM or Three.js, so they are easy to test.
+import { ANCHORS, keepClear } from './layout';
 
 export type Stage = 'Desert' | 'Spring' | 'Oasis' | 'Woodland' | 'Jungle';
 
@@ -72,77 +73,84 @@ export interface TreePlacement {
   hue: number; // 0..1, small colour variation
 }
 
-export const TREE_VARIANTS = 2;
+export const TREE_VARIANTS = 3;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
-/** Kind of tree planted when the month is at progress `p`: palms first, then broadleaf, then tall canopy. */
-export function treeKindFor(p: number, roll: number): TreeKind {
-  if (p < 0.4) return 'palm';
+/**
+ * Kind of tree planted when the month is at progress `p`: mostly palms at
+ * first with a blossoming broadleaf now and then, then broadleaf woodland,
+ * then tall canopy trees.
+ */
+export function treeKindFor(p: number, roll: number, i = 0): TreeKind {
+  if (p < 0.4) return i % 4 === 2 ? 'broadleaf' : 'palm';
   if (p < 0.75) return roll < 0.15 ? 'palm' : 'broadleaf';
   return roll < 0.65 ? 'tall' : 'broadleaf';
 }
 
 /** Trees keep this far from the stream's centre line, in metres. */
-export const STREAM_CLEARANCE = 4.5;
+export const STREAM_CLEARANCE = 3.4;
 
 /** Distance from the centre to the map's edge (minus a margin) along an angle. */
 function edgeDistance(angle: number, margin: number): number {
   return (WORLD_HALF - margin) / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle)));
 }
 
+const placementCache = new Map<number, { list: TreePlacement[]; used: Set<number> }>();
+
 /**
- * Where tree number `i` (0-based) of the month goes. Each tree lands in the
- * outer part of the green as it was when that tree was planted, so the forest
- * grows outward from the spring. Trees stay out of the pool (at its largest),
- * off the stream bed and on the map. Trees beyond the goal fill in anywhere.
+ * Where tree number `i` (0-based) of the month goes. The first trees of each
+ * kind take hand-picked spots that frame the view from the start; the rest
+ * land in the outer part of the green as it was when they were planted, so
+ * the forest grows outward from the spring. Trees stay out of the pool (at
+ * its largest), off the stream bed, the path and the landmarks, and on the
+ * map. Trees beyond the goal fill in anywhere. Placement depends only on `i`
+ * and the goal.
  */
 export function treePlacement(i: number, goal: number): TreePlacement {
+  let c = placementCache.get(goal);
+  if (!c) {
+    if (placementCache.size > 8) placementCache.clear();
+    placementCache.set(goal, (c = { list: [], used: new Set() }));
+  }
+  while (c.list.length <= i) c.list.push(placeNext(c.list, c.used, goal));
+  return { ...c.list[i] };
+}
+
+function placeNext(before: TreePlacement[], used: Set<number>, goal: number): TreePlacement {
+  const i = before.length;
   const rnd = mulberry32(i * 9973 + 17);
   const p = progress(i + 1, goal);
-  const angle = i * GOLDEN_ANGLE + (rnd() - 0.5) * 0.5;
-  const edge = edgeDistance(angle, 3);
-  const inner = waterRadius(1) + 2.5;
-  const roll = rnd();
-  let r: number;
-  if (i + 1 <= goal) {
-    const outer = Math.min(edge, Math.max(inner + 1, greenRadius(p) - 2.5));
-    // Area-weighted, biased toward the edge of the green.
-    r = Math.sqrt(inner * inner + (outer * outer - inner * inner) * (0.4 + 0.6 * roll));
-  } else {
-    r = Math.sqrt(inner * inner + (edge * edge - inner * inner) * roll);
-  }
-  let x = Math.cos(angle) * r;
-  let z = Math.sin(angle) * r;
-  // Step off the stream bed.
-  const near = nearestOnStream(x, z);
-  if (near.distance < STREAM_CLEARANCE) {
-    let nx = x - near.x;
-    let nz = z - near.z;
-    const len = Math.hypot(nx, nz);
-    if (len < 1e-6) {
-      nx = -near.dz;
-      nz = near.dx;
-    } else {
-      nx /= len;
-      nz /= len;
-    }
-    x = near.x + nx * STREAM_CLEARANCE;
-    z = near.z + nz * STREAM_CLEARANCE;
-  }
-  // Keep trees on the square map.
-  const lim = WORLD_HALF - 2;
-  x = Math.max(-lim, Math.min(lim, x));
-  z = Math.max(-lim, Math.min(lim, z));
-  const kindRoll = rnd();
-  return {
-    x,
-    z,
-    scale: 0.8 + rnd() * 0.45,
-    kind: treeKindFor(p, kindRoll),
+  const within = i + 1 <= goal;
+  const green = greenRadius(p);
+  const kind = treeKindFor(p, rnd(), i);
+  const rest = {
+    scale: 0.85 + rnd() * 0.35,
+    kind,
     variant: Math.floor(rnd() * TREE_VARIANTS),
     rotation: rnd() * Math.PI * 2,
     hue: rnd(),
   };
+  const clash = (x: number, z: number, gap: number) => before.some((t) => Math.hypot(t.x - x, t.z - z) < gap);
+  const k = ANCHORS.findIndex((a, n) => a.kind === kind && !used.has(n) && Math.hypot(a.x, a.z) <= green - 0.5 && !clash(a.x, a.z, 3));
+  if (k >= 0) {
+    used.add(k);
+    return { x: ANCHORS[k].x, z: ANCHORS[k].z, ...rest };
+  }
+  const inner = waterRadius(1) + 2.5;
+  let best = { x: 0, z: 0 };
+  for (let n = 0; n < 60; n++) {
+    const angle = (i + n * 0.37) * GOLDEN_ANGLE + (rnd() - 0.5) * 0.5;
+    const edge = edgeDistance(angle, 4);
+    const outer = within ? Math.min(edge, Math.max(inner + 1, green - 2.5)) : edge;
+    // Area-weighted, biased toward the edge of the green.
+    const lo = within ? 0.3 : 0;
+    const r = Math.sqrt(inner * inner + (outer * outer - inner * inner) * (lo + (1 - lo) * rnd()));
+    best = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
+    if (nearestOnStream(best.x, best.z).distance < STREAM_CLEARANCE || keepClear(best.x, best.z)) continue;
+    // Ask for less room between trees the longer we look.
+    if (!clash(best.x, best.z, (kind === 'tall' ? 6.5 : 5) * (1 - n / 70))) break;
+  }
+  return { ...best, ...rest };
 }
 
 // ---------------------------------------------------------------------------
@@ -159,6 +167,12 @@ export interface StreamPoint {
   s: number;
 }
 
+/** Smooth 0..1 ramp between a and b. */
+function ramp(a: number, b: number, v: number): number {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
 const STREAM_STEP = 1.5;
 const STREAM_MAX = 150;
 let streamCache: StreamPoint[] | null = null;
@@ -167,12 +181,11 @@ let streamCache: StreamPoint[] | null = null;
 export function streamPath(): StreamPoint[] {
   if (streamCache) return streamCache;
   const pts: StreamPoint[] = [{ x: 0, z: 0, s: 0 }];
-  // Heads north-east (away from where the player starts), meandering.
-  const base = -Math.PI / 2 + 0.55;
+  // Leaves the pool to the east, then winds north past the spring rock.
   let x = 0;
   let z = 0;
   for (let s = STREAM_STEP; s <= STREAM_MAX; s += STREAM_STEP) {
-    const heading = base + 0.55 * Math.sin(s * 0.045 + 0.4) + 0.25 * Math.sin(s * 0.12 + 1.3) - 0.004 * s;
+    const heading = -0.35 - 0.5 * ramp(2, 16, s) + 0.38 * Math.sin(s * 0.1 + 3.3) * ramp(2, 14, s) + 0.1 * ramp(60, 120, s);
     x += Math.cos(heading) * STREAM_STEP;
     z += Math.sin(heading) * STREAM_STEP;
     pts.push({ x, z, s });

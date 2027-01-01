@@ -2,6 +2,19 @@
 
 export type Tier = 'low' | 'medium' | 'high';
 
+/** One wrapping tile of grass tufts. */
+export interface GrassTile {
+  /** Side of the tile, metres. */
+  size: number;
+  /** Distance between tufts, metres. */
+  spacing: number;
+  /** Blades per tuft and segments per blade. */
+  blades: number;
+  segments: number;
+  /** Width factor: far tufts are broader and fewer. */
+  wide: number;
+}
+
 export interface TierSettings {
   tier: Tier;
   /** Cap on devicePixelRatio. */
@@ -9,46 +22,45 @@ export interface TierSettings {
   antialias: boolean;
   shadows: boolean;
   shadowMapSize: number;
+  /** Half the side of the square that gets cast shadows, metres. */
+  shadowReach: number;
   /** Ground grid cells per side over the 180 m field. */
   groundSegments: number;
-  /** Grass tufts: spacing (m) and size (m) of the dense tile around the player. */
-  grassNear: { spacing: number; size: number };
-  /** Sparse grass further out. */
-  grassFar: { spacing: number; size: number };
-  flowerSpacing: number;
-  weedSpacing: number;
-  /** Share of ferns and shrubs kept (the understory is the heaviest layer). */
-  understoryKeep: number;
-  /** Trees closer than this use the detailed model and cast shadows. */
+  /** Grass tiles, nearest first. */
+  grass: GrassTile[];
+  /** Share of scattered plants and flowers kept. */
+  plantKeep: number;
+  /** How far scattered plants are drawn, as a factor. */
+  plantReach: number;
+  /** Trees closer than this get the leafy model. */
   treeNear: number;
-  /** Share of wild trees kept (jungle roof, horizon forest). */
+  /** Share of wild trees kept. */
   forestKeep: number;
   bloom: boolean;
-  /** Invisible leaf canopy that dapples the sunlight. */
-  canopy: boolean;
   butterflies: number;
-  pollen: number;
+  motes: number;
 }
 
 const TIERS: Record<Tier, TierSettings> = {
   low: {
     tier: 'low',
     pixelRatio: 1,
-    antialias: false,
+    antialias: true,
     shadows: true,
     shadowMapSize: 1024,
-    groundSegments: 160,
-    grassNear: { spacing: 0.5, size: 36 },
-    grassFar: { spacing: 1.6, size: 110 },
-    flowerSpacing: 1.6,
-    weedSpacing: 2.0,
-    understoryKeep: 0.4,
-    treeNear: 26,
-    forestKeep: 0.45,
+    shadowReach: 30,
+    groundSegments: 140,
+    grass: [
+      { size: 22, spacing: 0.42, blades: 6, segments: 2, wide: 1.35 },
+      { size: 74, spacing: 0.95, blades: 5, segments: 1, wide: 2.9 },
+    ],
+    plantKeep: 0.5,
+    plantReach: 0.7,
+    treeNear: 15,
+    forestKeep: 0.5,
     bloom: false,
-    canopy: false,
-    butterflies: 6,
-    pollen: 250,
+    butterflies: 8,
+    motes: 60,
   },
   medium: {
     tier: 'medium',
@@ -56,18 +68,19 @@ const TIERS: Record<Tier, TierSettings> = {
     antialias: true,
     shadows: true,
     shadowMapSize: 2048,
-    groundSegments: 200,
-    grassNear: { spacing: 0.36, size: 44 },
-    grassFar: { spacing: 1.2, size: 120 },
-    flowerSpacing: 1.15,
-    weedSpacing: 1.5,
-    understoryKeep: 0.7,
-    treeNear: 40,
+    shadowReach: 38,
+    groundSegments: 180,
+    grass: [
+      { size: 24, spacing: 0.3, blades: 6, segments: 2, wide: 1.15 },
+      { size: 90, spacing: 0.8, blades: 6, segments: 1, wide: 2.6 },
+    ],
+    plantKeep: 0.75,
+    plantReach: 0.85,
+    treeNear: 24,
     forestKeep: 0.75,
     bloom: false,
-    canopy: true,
     butterflies: 12,
-    pollen: 500,
+    motes: 110,
   },
   high: {
     tier: 'high',
@@ -75,18 +88,20 @@ const TIERS: Record<Tier, TierSettings> = {
     antialias: true,
     shadows: true,
     shadowMapSize: 4096,
+    shadowReach: 46,
     groundSegments: 240,
-    grassNear: { spacing: 0.28, size: 50 },
-    grassFar: { spacing: 0.9, size: 130 },
-    flowerSpacing: 0.85,
-    weedSpacing: 1.1,
-    understoryKeep: 1,
-    treeNear: 55,
+    grass: [
+      { size: 24, spacing: 0.23, blades: 7, segments: 3, wide: 1 },
+      { size: 52, spacing: 0.44, blades: 6, segments: 2, wide: 1.7 },
+      { size: 120, spacing: 0.85, blades: 6, segments: 1, wide: 3.1 },
+    ],
+    plantKeep: 1,
+    plantReach: 1,
+    treeNear: 36,
     forestKeep: 1,
     bloom: true,
-    canopy: true,
-    butterflies: 20,
-    pollen: 900,
+    butterflies: 18,
+    motes: 180,
   },
 };
 

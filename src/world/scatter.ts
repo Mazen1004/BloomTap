@@ -1,332 +1,197 @@
-// Scattered things placed on the CPU: desert rocks, dry scrub and dead
-// bushes that give way as the land greens; ferns and shrubs that fill the
-// understory later in the month. Instanced, with a near and a far model.
+// Where the small things grow. Each species has a rule for how likely it is
+// at a spot; what is present near the player is instanced. Plants that came
+// with the newest tree pop up as its ring of life passes.
 import * as THREE from 'three';
-import { gridPlacement, layerAmount, smoothstep, type GridPoint } from '../ecology';
-import { WELL } from '../terrain';
+import { fbm2, gridPlacement, layerAmount, smoothstep, valueNoise, type GridPoint } from '../ecology';
+import { FALL, START, cliffDistance, pathDistance } from '../layout';
+import { nearestOnStream } from '../logic';
 import type { TierSettings } from '../quality';
+import { poolEdge } from '../terrain';
 import type { Obstacle } from './controls';
-import { deadBush, fern, rock, scrub, shrub } from './plants';
-import { FIELD_GLSL, TRANSLUCENCY_GLSL, patchMaterial, translucencyHead } from './shaders';
+import type { Field } from './field';
+import { V } from './geo';
+import { Instances } from './instances';
+import { FLOWERS } from './palette';
+import { agave, bigLeaf, bush, cactus, dryTuft, fern, flower, mushrooms, reeds, rocks, tallGrass } from './plants';
+import { toonMaterial } from './toon';
 import type { FrameContext, StateContext, System } from './World';
-import type { Field } from './ground';
 
-interface Placed {
+interface Spot {
   x: number;
-  y: number;
   z: number;
-  scale: number;
-  rot: number;
-  variant: number;
-  born: boolean;
-  tilt: number;
+  p: number;
+  life: number;
+  /** 0..1, can something root here. */
+  open: number;
+  field: Field;
 }
 
-interface KindSpec {
-  name: string;
+interface Species {
+  geometry: THREE.BufferGeometry;
   spacing: number;
-  half: number;
   seed: number;
-  near: THREE.BufferGeometry[];
-  far: THREE.BufferGeometry[] | null;
-  material: THREE.Material;
-  /** Beyond this the far model is used; beyond `cull` nothing is drawn. */
-  lod: number;
-  cull: number;
-  shadow: boolean;
-  /** Scale for a grid point, 0 = absent. `prev` asks about the world before the newest tree. */
-  scale(pt: GridPoint, life: number, p: number, keep: number): number;
-  /** Tilt (radians) for leaning rocks etc. */
-  tilt?: number;
-  /** Share of items kept when drawn with the far model. */
-  farKeep: number;
+  /** How far it is drawn, metres. */
+  range: number;
+  cast: boolean;
+  /** How likely it is here, 0..1. */
+  chance(s: Spot): number;
+  size(g: GridPoint): number;
+  tint?(g: GridPoint): [number, number, number, number];
+  /** Radius that stops the player (before scale). */
+  solid?: number;
+  /** Trees or people need it gone? Kept at full count on every tier. */
+  always?: boolean;
+  max: number;
 }
 
-const PLANT_VERT_HEAD = /* glsl */ `
-attribute float aBorn;
-uniform float uSway;
-${FIELD_GLSL}
-`;
+const green = (g: GridPoint): [number, number, number, number] => [g.b, g.c, 0, 0];
+/** Flowers of a colour grow together in drifts. */
+const petals = (shift: number) => (g: GridPoint): [number, number, number, number] => {
+  const k = Math.floor((valueNoise(g.x * 0.085 + shift * 31, g.z * 0.085 - shift * 17) * 1.4 - 0.2) * FLOWERS.length + g.b * 1.1 + shift * 2 + 12) % FLOWERS.length;
+  const c = FLOWERS[k];
+  return [c.r, c.g, c.b, 0];
+};
+/** 0..1 over the land: where a species clumps. */
+const drift = (x: number, z: number, f: number, o: number) => fbm2(x * f + o, z * f - o * 1.7);
 
-const PLANT_BEGIN = /* glsl */ `
-vec3 transformed = vec3(position);
-#ifdef USE_INSTANCING
-vec2 bt_ixz = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
-// Newly grown plants rise as the new tree's life spreads past them.
-if (aBorn > 0.5) transformed *= growMix(bt_ixz);
-float bt_g = windGust(bt_ixz);
-float bt_w = (sin(uTime * 1.3 + bt_ixz.x * 0.7 + bt_ixz.y * 0.4) * 0.04 + bt_g * 0.1) * uSway;
-transformed.xz += uWindDir * bt_w * position.y * position.y;
-#endif
-`;
+const desert = (s: Spot) => 1 - smoothstep(0.02, 0.3, s.life);
+const meadow = (s: Spot, from = 0.45) => smoothstep(from, from + 0.2, s.life) * s.open;
+/** Keeps tall plants out of the first metres of the start view. */
+const notInView = (x: number, z: number, w = 2.6) => (Math.abs(x) < w + (START.z - z) * 0.18 && z < START.z + 1 && z > 2 ? 0 : 1);
 
-function plantMaterial(key: string, sway: number, transl: number): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  return patchMaterial(
-    m,
+function species(): Species[] {
+  return [
+    { geometry: rocks(0), spacing: 2.6, seed: 11, range: 34, cast: false, max: 500, chance: (s) => 0.2 * (0.3 + 0.7 * desert(s)) * (s.field.isWater(s.x, s.z) ? 0 : 1), size: (g) => 0.7 + g.b * 1.1, tint: green },
+    { geometry: rocks(1), spacing: 8, seed: 12, range: 70, cast: true, max: 160, solid: 0.75, always: true, chance: (s) => (cliffDistance(s.x, s.z) < 1.15 ? 0 : 0.3 * s.open * notInView(s.x, s.z, 3)), size: (g) => 0.6 + g.b * 0.9, tint: green },
+    { geometry: rocks(2), spacing: 21, seed: 14, range: 120, cast: true, max: 60, solid: 1.9, always: true, chance: (s) => (cliffDistance(s.x, s.z) < 1.5 || Math.hypot(s.x, s.z) < 21 || nearestOnStream(s.x, s.z).distance < 5 ? 0 : 0.55), size: (g) => 0.8 + g.b * 0.9, tint: green },
+    { geometry: cactus(0), spacing: 9, seed: 21, range: 90, cast: true, max: 90, solid: 0.45, always: true, chance: (s) => 0.34 * desert(s) * s.open * notInView(s.x, s.z, 4) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.75 + g.b * 0.6, tint: green },
+    { geometry: cactus(1), spacing: 10, seed: 23, range: 80, cast: true, max: 80, solid: 0.5, always: true, chance: (s) => 0.32 * desert(s) * s.open * notInView(s.x, s.z, 3) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.6 + g.b * 0.5, tint: green },
+    { geometry: agave(), spacing: 5.5, seed: 25, range: 55, cast: true, max: 200, chance: (s) => 0.24 * desert(s) * s.open * notInView(s.x, s.z, 1), size: (g) => 0.7 + g.b * 0.7, tint: green },
+    { geometry: dryTuft(), spacing: 1.9, seed: 27, range: 42, cast: false, max: 600, chance: (s) => 0.9 * smoothstep(0.52, 0.72, drift(s.x, s.z, 0.11, 3)) * (1 - smoothstep(0.1, 0.36, s.life)) * s.open, size: (g) => 0.7 + g.b * 0.7, tint: green },
+
+    { geometry: flower(0), spacing: 0.72, seed: 31, range: 30, cast: false, max: 1500, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.5, 0.64, drift(s.x, s.z, 0.14, 5)), size: (g) => 0.9 + g.b * 0.55, tint: petals(0) },
+    { geometry: flower(1), spacing: 0.85, seed: 32, range: 28, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.56, 0.68, drift(s.x, s.z, 0.12, 11)), size: (g) => 0.9 + g.b * 0.5, tint: petals(1) },
+    { geometry: flower(2), spacing: 0.8, seed: 33, range: 30, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.58, 0.68, drift(s.x, s.z, 0.1, 19)), size: (g) => 1.0 + g.b * 0.7, tint: petals(2) },
+    { geometry: tallGrass(), spacing: 1.6, seed: 35, range: 40, cast: false, max: 600, chance: (s) => 0.5 * layerAmount('weeds', s.p) * meadow(s, 0.38) * smoothstep(0.42, 0.66, drift(s.x, s.z, 0.17, 23)) * notInView(s.x, s.z, 0.8), size: (g) => 0.75 + g.b * 0.55, tint: green },
+    { geometry: bush(0), spacing: 4.2, seed: 41, range: 75, cast: true, max: 260, chance: (s) => (0.12 + 0.5 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * smoothstep(0.36, 0.6, drift(s.x, s.z, 0.08, 29)) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.8, tint: green },
+    { geometry: bush(1), spacing: 5.2, seed: 43, range: 60, cast: true, max: 140, chance: (s) => (0.1 + 0.4 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.6, tint: petals(3) },
+    { geometry: fern(), spacing: 2.3, seed: 45, range: 32, cast: false, max: 260, chance: (s) => 0.55 * layerAmount('ferns', s.p) * meadow(s, 0.5) * smoothstep(0.45, 0.62, drift(s.x, s.z, 0.12, 37)) * notInView(s.x, s.z, 1.6), size: (g) => 0.7 + g.b * 0.6, tint: green },
+    { geometry: bigLeaf(), spacing: 3.3, seed: 47, range: 36, cast: true, max: 160, chance: (s) => 0.6 * smoothstep(0.55, 0.95, s.p) * meadow(s, 0.5) * smoothstep(0.42, 0.62, drift(s.x, s.z, 0.1, 43)) * notInView(s.x, s.z, 2.6), size: (g) => 0.75 + g.b * 0.6, tint: green },
+    { geometry: mushrooms(false), spacing: 2.4, seed: 49, range: 22, cast: false, max: 160, chance: (s) => 0.4 * smoothstep(0.4, 0.8, s.p) * meadow(s, 0.5) * smoothstep(0.55, 0.7, drift(s.x, s.z, 0.13, 47)), size: (g) => 0.8 + g.b * 0.8, tint: green },
     {
-      vertexHead: PLANT_VERT_HEAD,
-      vertex: [['begin_vertex', PLANT_BEGIN]],
-      fragmentHead: translucencyHead(transl),
-      fragment: [['lights_fragment_begin', '$&\n' + TRANSLUCENCY_GLSL]],
-      uniforms: { uSway: { value: sway } },
+      geometry: reeds(),
+      spacing: 0.9,
+      seed: 51,
+      range: 60,
+      cast: true,
+      max: 260,
+      chance: (s) => {
+        if (s.p <= 0.04 || Math.hypot(s.x, s.z) > 46) return 0;
+        const near = nearestOnStream(s.x, s.z);
+        const stream = s.p >= 0.4 ? Math.abs(near.distance - 1.5) : 9;
+        const shore = Math.min(Math.abs(poolEdge(s.x, s.z, s.p)), stream);
+        if (shore > 0.4 || Math.hypot(s.x - FALL.x, s.z - FALL.baseZ) < 3 || pathDistance(s.x, s.z) < 1.6) return 0;
+        // Bunches along the bank, leaving the near shore open.
+        const front = s.z > 1.5 && Math.abs(s.x) < 3.6 ? 0 : 1;
+        return front * smoothstep(0.5, 0.62, drift(s.x, s.z, 0.28, 53));
+      },
+      size: (g) => 0.65 + g.b * 0.4,
+      tint: green,
     },
-    key,
-  );
+  ];
 }
 
-function rockMaterial(): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
-  return patchMaterial(
-    m,
-    {
-      vertexHead: PLANT_VERT_HEAD + 'varying float bt_moss;\nvarying float bt_wy;',
-      vertex: [
-        ['begin_vertex', PLANT_BEGIN.replace('uSway', '0.0')],
-        ['worldpos_vertex', '$&\n{ vec4 wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0); vec4 F = sampleField(wp.xz); bt_moss = F.y * smoothstep(0.3, 0.9, uProgress); bt_wy = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal).y; }'],
-      ],
-      fragmentHead: 'varying float bt_moss;\nvarying float bt_wy;',
-      fragment: [['color_fragment', '$&\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.13, 0.03), bt_moss * smoothstep(0.2, 0.8, bt_wy) * 0.85);']],
-      uniforms: { uSway: { value: 0 } },
-    },
-    'bt-rock',
-  );
+interface Item extends GridPoint {
+  y: number;
+  scale: number;
+  tint: [number, number, number, number];
 }
 
-class Kind {
-  private meshes: THREE.InstancedMesh[] = [];
-  private farMeshes: THREE.InstancedMesh[] = [];
-  private placed: Placed[] = [];
-  private grid: GridPoint[];
-  private born: Float32Array[] = [];
-  private bornFar: Float32Array[] = [];
-
-  constructor(
-    readonly spec: KindSpec,
-    private group: THREE.Group,
-    capacity: number,
-  ) {
-    this.grid = gridPlacement(spec.seed, spec.spacing, spec.half);
-    const cap = Math.min(capacity, this.grid.length);
-    const make = (geo: THREE.BufferGeometry, far: boolean) => {
-      const g = geo.clone();
-      const born = new Float32Array(cap);
-      g.setAttribute('aBorn', new THREE.InstancedBufferAttribute(born, 1));
-      const m = new THREE.InstancedMesh(g, spec.material, cap);
-      m.count = 0;
-      m.castShadow = spec.shadow && !far;
-      m.receiveShadow = true;
-      m.frustumCulled = false;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      group.add(m);
-      (far ? this.bornFar : this.born).push(born);
-      return m;
-    };
-    this.meshes = spec.near.map((g) => make(g, false));
-    this.farMeshes = (spec.far ?? []).map((g) => make(g, true));
-  }
-
-  place(field: Field, p: number, prevP: number, keep: number, growing: boolean, obstacles: Obstacle[] | null) {
-    this.placed = [];
-    const nv = this.spec.near.length;
-    for (const pt of this.grid) {
-      if (field.isWater(pt.x, pt.z)) continue;
-      if (Math.hypot(pt.x - WELL.x, pt.z - WELL.z) < WELL.radius + 0.9) continue;
-      const life = field.lifeAt(pt.x, pt.z);
-      const s = this.spec.scale(pt, life, p, keep);
-      if (s <= 0) continue;
-      let born = false;
-      if (growing) born = this.spec.scale(pt, field.lifeAt(pt.x, pt.z, true), prevP, keep) <= 0;
-      const y = field.heightAt(pt.x, pt.z);
-      this.placed.push({ x: pt.x, y, z: pt.z, scale: s, rot: pt.b * Math.PI * 2, variant: Math.floor(pt.c * nv) % nv, born, tilt: (pt.a - 0.5) * (this.spec.tilt ?? 0) });
-      if (obstacles && s > 0.55) obstacles.push({ x: pt.x, z: pt.z, r: 0.42 * s });
-    }
-  }
-
-  /** Assign placed items to near/far meshes around the camera. */
-  assign(cx: number, cz: number) {
-    const counts = this.meshes.map(() => 0);
-    const farCounts = this.farMeshes.map(() => 0);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const pos = new THREE.Vector3();
-    const sc = new THREE.Vector3();
-    const lod2 = this.spec.lod ** 2;
-    const cull2 = this.spec.cull ** 2;
-    for (const it of this.placed) {
-      const d2 = (it.x - cx) ** 2 + (it.z - cz) ** 2;
-      if (d2 > cull2) continue;
-      const far = d2 > lod2 && this.farMeshes.length > 0;
-      // Thin out the far understory: fog and distance hide the gaps.
-      if (far && ((it.rot * 7.31) % 1) > this.spec.farKeep) continue;
-      const list = far ? this.farMeshes : this.meshes;
-      const cnt = far ? farCounts : counts;
-      const v = it.variant % list.length;
-      const mesh = list[v];
-      if (cnt[v] >= mesh.instanceMatrix.count) continue;
-      e.set(it.tilt, it.rot, it.tilt * 0.5);
-      q.setFromEuler(e);
-      pos.set(it.x, it.y - 0.04 * it.scale, it.z);
-      sc.setScalar(it.scale);
-      m.compose(pos, q, sc);
-      mesh.setMatrixAt(cnt[v], m);
-      (far ? this.bornFar : this.born)[v][cnt[v]] = it.born ? 1 : 0;
-      cnt[v]++;
-    }
-    const finish = (list: THREE.InstancedMesh[], cnt: number[]) =>
-      list.forEach((mesh, i) => {
-        mesh.count = cnt[i];
-        mesh.visible = cnt[i] > 0;
-        mesh.instanceMatrix.needsUpdate = true;
-        (mesh.geometry.attributes.aBorn as THREE.BufferAttribute).needsUpdate = true;
-      });
-    finish(this.meshes, counts);
-    finish(this.farMeshes, farCounts);
-  }
-
-  dispose() {
-    for (const m of [...this.meshes, ...this.farMeshes]) {
-      this.group.remove(m);
-      m.geometry.dispose();
-      m.dispose();
-    }
-  }
+interface Layer {
+  s: Species;
+  points: GridPoint[];
+  items: Item[];
+  inst: Instances;
 }
+
+const HALF = 64;
+const mat = toonMaterial({ side: THREE.DoubleSide, receive: 0.8, wrap: 0.4, pops: true });
 
 export class Scatter implements System {
-  private group = new THREE.Group();
-  private kinds: Kind[] = [];
-  private specs: KindSpec[];
-  private keep = 1;
-  private lastCam = new THREE.Vector2(1e9, 1e9);
-  private ctx: StateContext | null = null;
-  /** Rocks big enough to bump into. */
   obstacles: Obstacle[] = [];
+  private layers: Layer[];
+  private tier!: TierSettings;
+  private last = new THREE.Vector2(1e9, 0);
+  private ctx: StateContext | null = null;
 
-  constructor(scene: THREE.Scene, tier: TierSettings) {
-    scene.add(this.group);
-    const plant = plantMaterial('bt-plant', 1, 0.6);
-    const stiff = plantMaterial('bt-wood', 0.15, 0.1);
-    const rocks = rockMaterial();
-    this.specs = [
-      {
-        name: 'rocks',
-        farKeep: 1,
-        spacing: 6.5,
-        half: 88,
-        seed: 11,
-        near: [rock(1), rock(2), rock(3)],
-        far: [rock(1, 0), rock(2, 0), rock(3, 0)],
-        material: rocks,
-        lod: 35,
-        cull: 140,
-        shadow: true,
-        tilt: 0.5,
-        scale: (pt, life, p) => {
-          const amount = layerAmount('rocks', p) * (1 - 0.5 * smoothstep(0.4, 0.9, life));
-          return pt.a < amount * 0.42 ? 0.25 + pt.b * pt.b * 1.3 : 0;
-        },
-      },
-      {
-        name: 'scrub',
-        farKeep: 1,
-        spacing: 4,
-        half: 88,
-        seed: 12,
-        near: [scrub(1), scrub(2), scrub(3)],
-        far: [scrub(4, 1), scrub(5, 1)],
-        material: stiff,
-        lod: 28,
-        cull: 110,
-        shadow: true,
-        scale: (pt, life, p) => {
-          const amount = layerAmount('scrub', p) * (1 - smoothstep(0.08, 0.4, life));
-          return pt.a < amount * 0.75 ? 0.6 + pt.b * 0.8 : 0;
-        },
-      },
-      {
-        name: 'deadBush',
-        farKeep: 1,
-        spacing: 10,
-        half: 88,
-        seed: 13,
-        near: [deadBush(1), deadBush(2)],
-        far: [deadBush(3, 2)],
-        material: stiff,
-        lod: 34,
-        cull: 140,
-        shadow: true,
-        scale: (pt, life, p) => {
-          const amount = layerAmount('scrub', p) * (1 - smoothstep(0.04, 0.25, life));
-          return pt.a < amount * 0.75 ? 0.8 + pt.b * 0.9 : 0;
-        },
-      },
-      {
-        name: 'ferns',
-        farKeep: 0.35,
-        spacing: 1.9,
-        half: 76,
-        seed: 14,
-        near: [fern(1), fern(2), fern(3, 9, 8)],
-        far: [fern(4, 6, 4), fern(5, 5, 4)],
-        material: plant,
-        lod: 24,
-        cull: 85,
-        shadow: true,
-        scale: (pt, life, p, keep) => {
-          if (pt.c > keep) return 0;
-          const amount = layerAmount('ferns', p) * smoothstep(0.45, 0.85, life + (pt.b - 0.5) * 0.2);
-          if (pt.a >= amount * 0.8) return 0;
-          // Knee-high at first; waist-high late in the month.
-          const growth = smoothstep(0.4, 1, p);
-          return (0.55 + 0.75 * growth) * (0.75 + 0.5 * pt.b);
-        },
-      },
-      {
-        name: 'shrubs',
-        farKeep: 0.7,
-        spacing: 3.0,
-        half: 80,
-        seed: 15,
-        near: [shrub(1), shrub(2, 140)],
-        far: [shrub(3, 30)],
-        material: plant,
-        lod: 30,
-        cull: 82,
-        shadow: true,
-        scale: (pt, life, p, keep) => {
-          if (pt.c > keep) return 0;
-          const amount = layerAmount('bushes', p) * smoothstep(0.35, 0.8, life + (pt.b - 0.5) * 0.25);
-          if (pt.a >= amount * 0.55) return 0;
-          // Up to chest height late in the month.
-          const growth = smoothstep(0.3, 1, p);
-          return (0.5 + 0.95 * growth) * (0.7 + 0.5 * pt.b);
-        },
-      },
-    ];
-    this.setTier(tier);
+  constructor(scene: THREE.Scene) {
+    this.layers = species().map((s) => ({
+      s,
+      points: gridPlacement(s.seed, s.spacing, HALF),
+      items: [],
+      inst: new Instances(scene, s.geometry, mat, s.max, { cast: s.cast }),
+    }));
   }
 
   setTier(t: TierSettings) {
-    this.keep = t.understoryKeep;
-    for (const k of this.kinds) k.dispose();
-    const caps: Record<string, number> = { rocks: 900, scrub: 2400, deadBush: 400, ferns: 5000, shrubs: 2400 };
-    this.kinds = this.specs.map((s) => new Kind(s, this.group, caps[s.name]));
+    this.tier = t;
     if (this.ctx) this.setState(this.ctx);
   }
 
   setState(ctx: StateContext) {
     this.ctx = ctx;
     this.obstacles = [];
-    for (const k of this.kinds) k.place(ctx.field, ctx.p, ctx.prevP, this.keep, ctx.growing, k.spec.name === 'rocks' ? this.obstacles : null);
-    this.lastCam.set(1e9, 1e9);
+    const f = ctx.field;
+    const spot: Spot = { x: 0, z: 0, p: ctx.p, life: 0, open: 1, field: f };
+    for (const l of this.layers) {
+      l.items = [];
+      const keep = l.s.always ? 1 : this.tier.plantKeep;
+      for (const g of l.points) {
+        if (g.c > keep) continue;
+        spot.x = g.x;
+        spot.z = g.z;
+        spot.open = f.plantableAt(g.x, g.z);
+        spot.p = ctx.p;
+        spot.life = f.lifeAt(g.x, g.z);
+        if (spot.life <= 0 && ctx.p > 0 && l.s.range < 33) continue;
+        const c = l.s.chance(spot);
+        if (g.a >= c) continue;
+        if (l.s.solid && ctx.trees.some((t) => Math.hypot(t.x - g.x, t.z - g.z) < 2.2)) continue;
+        if (f.slopeAt(g.x, g.z) > 0.75) continue;
+        // Did it only arrive with the newest tree?
+        let fresh = 0;
+        if (ctx.growing) {
+          spot.p = ctx.prevP;
+          spot.life = f.lifeAt(g.x, g.z, true);
+          if (g.a >= l.s.chance(spot)) fresh = 1;
+        }
+        const scale = l.s.size(g);
+        const tint = l.s.tint?.(g) ?? [0.5, 0.5, 0, 0];
+        tint[3] = fresh;
+        l.items.push({ ...g, y: f.heightAt(g.x, g.z), scale, tint });
+        if (l.s.solid) this.obstacles.push({ x: g.x, z: g.z, r: l.s.solid * scale });
+      }
+    }
+    this.last.set(1e9, 0);
   }
 
   update(ctx: FrameContext) {
-    const c = ctx.camera.position;
-    if (Math.hypot(c.x - this.lastCam.x, c.z - this.lastCam.y) < 3) return;
-    this.lastCam.set(c.x, c.z);
-    for (const k of this.kinds) k.assign(c.x, c.z);
+    const air = ctx.mode !== 'walk';
+    const c = air ? { x: 0, z: 0 } : ctx.player;
+    if (Math.hypot(c.x - this.last.x, c.z - this.last.y) < 2.5) return;
+    this.last.set(c.x, c.z);
+    for (const l of this.layers) {
+      l.inst.clear();
+      // From the air only what reads at that size.
+      const range = air ? (l.s.cast ? 90 : 0) : l.s.range * this.tier.plantReach;
+      for (const it of l.items) {
+        const d = Math.hypot(it.x - c.x, it.z - c.z);
+        if (d > range) continue;
+        // Ease down to nothing at the edge of the range.
+        const k = smoothstep(range, range * 0.82, d);
+        l.inst.add(V(it.x, it.y - 0.02, it.z), it.b * 50, it.scale * k, it.tint);
+      }
+      l.inst.finish();
+    }
   }
 }

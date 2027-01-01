@@ -1,253 +1,86 @@
 // The land: a 180 m height grid around the map plus a coarse ring out to the
-// horizon. A shader paints sand with wind ripples, dry soil, grass, forest
-// floor and wet mud, driven by a baked "field" texture of height and life.
+// horizon, painted in broad soft shapes: dunes, the worn path, and the meadow
+// with its bright, wobbly edge.
 import * as THREE from 'three';
-import { TREE_PATCH, lifeAt, smoothstep, type Planted } from '../ecology';
-import { sampleGround, heightAt, WELL } from '../terrain';
-import { FIELD_GLSL, patchMaterial, shared } from './shaders';
+import { heightAt } from '../terrain';
+import { FIELD_HALF, type Field } from './field';
+import { toonMaterial } from './toon';
 
-export const FIELD_HALF = 90;
-
-/** Baked height/life field shared by every shader that sits on the land. */
-export class Field {
-  readonly res: number;
-  readonly heights: Float32Array;
-  readonly life: Float32Array;
-  /** Life just before the newest tree (same as `life` when nothing is growing). */
-  readonly prevLife: Float32Array;
-  readonly water: Uint8Array;
-  readonly tex: THREE.DataTexture;
-  readonly tex2: THREE.DataTexture;
-  private half16: Uint16Array;
-  private bytes: Uint8Array;
-
-  constructor(segments: number) {
-    this.res = segments + 1;
-    const n = this.res * this.res;
-    this.heights = new Float32Array(n);
-    this.life = new Float32Array(n);
-    this.prevLife = new Float32Array(n);
-    this.water = new Uint8Array(n);
-    this.half16 = new Uint16Array(n * 4);
-    this.bytes = new Uint8Array(n * 4);
-    this.tex = new THREE.DataTexture(this.half16, this.res, this.res, THREE.RGBAFormat, THREE.HalfFloatType);
-    this.tex2 = new THREE.DataTexture(this.bytes, this.res, this.res, THREE.RGBAFormat, THREE.UnsignedByteType);
-    for (const t of [this.tex, this.tex2]) {
-      t.magFilter = THREE.LinearFilter;
-      t.minFilter = THREE.LinearFilter;
-      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-      t.generateMipmaps = false;
-      t.flipY = false;
-    }
-    shared.uField.value = this.tex;
-    shared.uField2.value = this.tex2;
-    shared.uFieldHalf.value = FIELD_HALF;
-    shared.uFieldRes.value = this.res;
-  }
-
-  get step(): number {
-    return (FIELD_HALF * 2) / (this.res - 1);
-  }
-
-  /**
-   * Bake for progress `p`. `prevTrees`/`prevP` describe the world just before
-   * the newest tree, so its life can spread out in the shader.
-   */
-  bake(p: number, trees: readonly Planted[], prevP: number, prevTrees: readonly Planted[]) {
-    const res = this.res;
-    const step = this.step;
-    const buckets = bucketize(trees);
-    const prevBuckets = prevTrees === trees ? buckets : bucketize(prevTrees);
-    const toH = THREE.DataUtils.toHalfFloat;
-    for (let j = 0; j < res; j++) {
-      const z = -FIELD_HALF + j * step;
-      for (let i = 0; i < res; i++) {
-        const x = -FIELD_HALF + i * step;
-        const k = j * res + i;
-        const g = sampleGround(x, z, p);
-        const near = nearby(buckets, x, z);
-        let life = lifeAt(x, z, p, near);
-        let prevLife = prevBuckets === buckets && prevP === p ? life : lifeAt(x, z, prevP, nearby(prevBuckets, x, z));
-        const wet = g.water ? 1 : smoothstep(1.6, 0, g.shore);
-        // Water and the well's stones grow nothing.
-        const dw = Math.hypot(x - WELL.x, z - WELL.z);
-        const plantable = g.water ? 0 : smoothstep(WELL.radius + 0.1, WELL.radius + 0.6, dw) * smoothstep(0.05, 0.5, g.shore);
-        if (g.water) {
-          life = 0;
-          prevLife = 0;
-        }
-        this.heights[k] = g.height;
-        this.life[k] = life;
-        this.prevLife[k] = prevLife;
-        this.water[k] = g.water;
-        this.half16[k * 4] = toH(g.height);
-        this.half16[k * 4 + 1] = toH(life);
-        this.half16[k * 4 + 2] = toH(prevLife);
-        this.half16[k * 4 + 3] = toH(plantable);
-        this.bytes[k * 4] = Math.round(wet * 255);
-        this.bytes[k * 4 + 1] = g.water ? 255 : 0;
-        this.bytes[k * 4 + 2] = 0;
-        this.bytes[k * 4 + 3] = 255;
-      }
-    }
-    this.tex.needsUpdate = true;
-    this.tex2.needsUpdate = true;
-  }
-
-  /** Bilinear lookup of a baked channel. */
-  private lookup(arr: Float32Array, x: number, z: number): number {
-    const fx = Math.min(this.res - 1.001, Math.max(0, (x + FIELD_HALF) / this.step));
-    const fz = Math.min(this.res - 1.001, Math.max(0, (z + FIELD_HALF) / this.step));
-    const i = Math.floor(fx);
-    const j = Math.floor(fz);
-    const tx = fx - i;
-    const tz = fz - j;
-    const r = this.res;
-    const a = arr[j * r + i];
-    const b = arr[j * r + i + 1];
-    const c = arr[(j + 1) * r + i];
-    const d = arr[(j + 1) * r + i + 1];
-    return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
-  }
-
-  heightAt(x: number, z: number): number {
-    if (Math.abs(x) >= FIELD_HALF || Math.abs(z) >= FIELD_HALF) return heightAt(x, z, shared.uProgress.value);
-    return this.lookup(this.heights, x, z);
-  }
-
-  lifeAt(x: number, z: number, prev = false): number {
-    if (Math.abs(x) >= FIELD_HALF || Math.abs(z) >= FIELD_HALF) return 0;
-    return this.lookup(prev ? this.prevLife : this.life, x, z);
-  }
-
-  /** True if (x, z) is under the pool or the stream. */
-  isWater(x: number, z: number): boolean {
-    if (Math.abs(x) >= FIELD_HALF || Math.abs(z) >= FIELD_HALF) return false;
-    const i = Math.round((x + FIELD_HALF) / this.step);
-    const j = Math.round((z + FIELD_HALF) / this.step);
-    return this.water[j * this.res + i] === 1;
-  }
-}
-
-const BUCKET = 10;
-type Buckets = Map<number, Planted[]>;
-function bucketize(trees: readonly Planted[]): Buckets {
-  const m: Buckets = new Map();
-  for (const t of trees) {
-    const key = Math.floor(t.x / BUCKET) * 1000 + Math.floor(t.z / BUCKET);
-    let list = m.get(key);
-    if (!list) m.set(key, (list = []));
-    list.push(t);
-  }
-  return m;
-}
-const scratch: Planted[] = [];
-function nearby(b: Buckets, x: number, z: number): Planted[] {
-  scratch.length = 0;
-  const reach = Math.ceil(TREE_PATCH / BUCKET);
-  const bx = Math.floor(x / BUCKET);
-  const bz = Math.floor(z / BUCKET);
-  for (let i = -reach; i <= reach; i++) {
-    for (let j = -reach; j <= reach; j++) {
-      const list = b.get((bx + i) * 1000 + bz + j);
-      if (list) for (const t of list) scratch.push(t);
-    }
-  }
-  return scratch;
-}
-
-const GROUND_VERT_HEAD = /* glsl */ `varying vec3 vWPos;`;
-const GROUND_FRAG_HEAD = /* glsl */ `
-varying vec3 vWPos;
-${FIELD_GLSL}
-vec3 bt_lin(vec3 c) { return pow(c, vec3(2.2)); }
-`;
-
-// Paints the land. Colours are written in sRGB and converted.
-const GROUND_PAINT = /* glsl */ `
-vec2 xz = vWPos.xz;
+const PAINT = /* glsl */ `
+vec2 xz = vW.xz;
 vec4 F = sampleField(xz);
+vec4 F2 = inField(xz) ? texture2D(uField2, fieldUV(xz)) : vec4(0.0);
+float d = length(vW - cameraPosition);
+ao = 1.0;
 float life = F.y;
+// Sand: two warm tones in big soft patches, darker on the lee of dunes.
+float n = bt_soft(xz * 0.07);
+float m = bt_noise(xz * 0.55);
+vec3 sand = mix(cSandB, cSandA, smoothstep(0.28, 0.6, n + (m - 0.5) * 0.16 + (N.y - 0.93) * 2.2));
+// Wind-drawn ripples: a few soft curved lines, only up close.
+float near = 1.0 - smoothstep(9.0, 26.0, d);
+float warp = bt_noise(xz * 0.23) * 7.0 + bt_noise(xz * 0.8) * 1.1;
+float rp = abs(fract((xz.x * 0.35 + xz.y * 0.94) * 0.62 + warp * 0.34) - 0.5) * 2.0;
+float rip = smoothstep(0.62, 0.95, rp) * smoothstep(0.42, 0.62, bt_noise(xz * 0.16 + 9.0)) * near;
+sand = mix(sand, cSandB * 0.97, rip * 0.42);
+sand = mix(sand, cPath, smoothstep(0.3, 0.05, rp) * near * 0.22 * smoothstep(0.42, 0.62, bt_noise(xz * 0.16 + 9.0)));
+// The path: paler and worn smooth, with a soft ragged edge.
+float pn = F2.a + (bt_noise(xz * 1.7) - 0.5) * 0.5 * step(0.01, F2.a);
+float pathK = smoothstep(0.32, 0.5, pn);
+// Living ground.
+float mead = meadow(xz, life) * smoothstep(0.02, 0.35, F.z + 0.35 * step(0.9, F2.r));
+vec3 grass = grassBase(xz);
+float gust = windGust(xz);
+grass = mix(grass, cGrassTip, gust * 0.13);
+vec3 col = mix(sand, cDry, smoothstep(0.0, 0.5, mead) * 0.85);
+col = mix(col, grass, smoothstep(0.35, 0.75, mead));
+vec3 path = mix(cPath, cSandA, smoothstep(0.35, 0.7, m));
+path = mix(path, cSandB, (1.0 - smoothstep(0.5, 0.72, pn)) * 0.45);
+col = mix(col, path, pathK * (uProgress > 0.0 ? 0.96 : 0.7));
+// Damp sand at the water's edge.
 float wet = F.w;
-float n1 = bt_fbm(xz * 0.23);
-float n2 = bt_noise(xz * 1.9);
-float n3 = bt_noise(xz * 7.0);
-// Sand with wind ripples.
-float ripFade = 1.0 - smoothstep(8.0, 30.0, length(vWPos - cameraPosition));
-float ripPhase = dot(xz, vec2(0.83, 0.55)) * 11.0 + bt_noise(xz * 0.7) * 9.0;
-float rip = sin(ripPhase);
-vec3 sand = mix(vec3(0.86, 0.68, 0.45), vec3(0.93, 0.79, 0.56), n1);
-sand *= 0.95 + 0.05 * rip * ripFade + 0.05 * (n3 - 0.5) + 0.06 * (bt_noise(xz * 0.05) - 0.5);
-// Dry soil: pale, a little olive, so the edge of the meadow doesn't read as a brown ring.
-vec3 soil = mix(vec3(0.72, 0.62, 0.45), vec3(0.62, 0.57, 0.40), n2) * (0.92 + 0.1 * n3);
-vec3 grassC = mix(vec3(0.30, 0.40, 0.12), vec3(0.42, 0.50, 0.16), n1) * (0.85 + 0.25 * n2);
-vec3 forest = mix(vec3(0.33, 0.26, 0.15), vec3(0.45, 0.36, 0.2), n3) * (0.8 + 0.3 * n2);
-forest = mix(forest, vec3(0.30, 0.40, 0.14), smoothstep(0.35, 0.75, n1) * 0.8); // moss
-vec3 mud = mix(vec3(0.36, 0.30, 0.21), vec3(0.42, 0.36, 0.25), n2);
-float l = life + (n1 - 0.5) * 0.28;
-float soilK = smoothstep(0.02, 0.22, l);
-float grassK = smoothstep(0.24, 0.55, l + (n2 - 0.5) * 0.25);
-// Young meadow: green only under the grass clumps, dry soil between them.
-grassK *= meadowPatch(xz, life);
-// Young grass is patchy in colour too: fresh green, olive and straw.
-float bt_young = 1.0 - smoothstep(0.12, 0.65, uProgress);
-grassC = mix(grassC, vec3(0.56, 0.54, 0.30) * (0.9 + 0.2 * n3), bt_young * smoothstep(0.35, 0.8, bt_noise(xz * 0.13 + 7.0)) * 0.6);
-float forestK = smoothstep(0.62, 0.92, l) * smoothstep(0.35, 0.85, uProgress);
-vec3 col = sand;
-col = mix(col, soil, soilK * 0.85);
-col = mix(col, grassC, grassK);
-col = mix(col, forest, forestK);
-col = mix(col, mud, wet * (1.0 - smoothstep(0.0, 1.0, forestK * 0.0)));
-// Under water: darker, greener.
-float under = smoothstep(uPoolLevel + 0.02, uPoolLevel - 0.25, vWPos.y) * step(0.5, wet);
-col = mix(col, col * vec3(0.55, 0.62, 0.5), under);
-diffuseColor.rgb *= bt_lin(col);
-float bt_sandK = (1.0 - soilK * 0.85) * (1.0 - grassK) * (1.0 - wet);
-float bt_wet = wet;
-`;
-
-const GROUND_NORMAL = /* glsl */ `
-{
-  // Wind ripples on bare sand.
-  float g = cos(ripPhase) * 0.18 * bt_sandK * ripFade;
-  vec3 dn = vec3(-0.83 * g, 0.0, -0.55 * g);
-  dn += vec3(n3 - 0.5, 0.0, n2 - 0.5) * 0.12 * (1.0 - bt_sandK);
-  normal = normalize(normal + (viewMatrix * vec4(dn, 0.0)).xyz);
+col = mix(col, mix(cSandB, cWaterDeep, 0.22) * 0.92, smoothstep(0.45, 0.8, wet) * (uGreenR > 0.0 ? 0.75 : 0.0));
+// Bed of the pool and stream.
+float under = smoothstep(0.55, 0.95, F2.g);
+col = mix(col, mix(cSandA, cWaterShallow, 0.4), under);
+// The dry hollow where the spring will rise: cracked clay.
+if (uGreenR <= 0.0) {
+  float r = length(xz) * (1.0 + 0.1 * bt_noise(xz * 1.3));
+  float hollow = 1.0 - smoothstep(2.6, 3.8, r);
+  vec2 q = xz * 1.25 + bt_noise(xz * 1.4) * 0.5;
+  vec2 i = floor(q);
+  float d1 = 9.0; float d2 = 9.0;
+  for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
+    vec2 c = i + vec2(a, b);
+    vec2 o = c + 0.5 + 0.38 * (vec2(bt_hash(c), bt_hash(c + 7.7)) * 2.0 - 1.0);
+    float dd = distance(q, o);
+    if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd;
+  }
+  float crack = 1.0 - smoothstep(0.03, 0.1, d2 - d1);
+  vec3 clay = mix(mix(cSandB, cRockB, 0.5), cRockA, crack * 0.6);
+  col = mix(col, clay, hollow);
 }
+// Steep faces show rock.
+float steep = smoothstep(0.8, 0.66, N.y) * step(d, 120.0);
+col = mix(col, mix(cRockA, cRockB, 0.45 + 0.3 * (m - 0.5)), steep * 0.9);
+// Contact shade under trees and props.
+ao *= 1.0 - F2.b * 0.8;
+// The ring of new life glows as it passes.
+glow += mix(cGrassTip, cGlow, 0.5) * growRing(xz) * 0.55;
+albedo = col;
 `;
-
-export function createGroundMaterial(): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
-  return patchMaterial(
-    mat,
-    {
-      vertexHead: GROUND_VERT_HEAD,
-      vertex: [['worldpos_vertex', '$&\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;']],
-      fragmentHead: GROUND_FRAG_HEAD,
-      fragment: [
-        ['map_fragment', GROUND_PAINT],
-        ['roughnessmap_fragment', '$&\nroughnessFactor = mix(roughnessFactor, 0.42, bt_wet);'],
-        ['normal_fragment_maps', '$&\n' + GROUND_NORMAL],
-      ],
-    },
-    'bt-ground',
-  );
-}
 
 export class Ground {
   readonly near: THREE.Mesh;
   readonly far: THREE.Mesh;
-  readonly material = createGroundMaterial();
+  readonly material = toonMaterial({ fragment: PAINT, wrap: 0.32 });
   private farGeo: THREE.BufferGeometry;
 
   constructor(
-    scene: THREE.Scene,
+    private scene: THREE.Scene,
     private field: Field,
   ) {
-    const seg = field.res - 1;
-    const geo = new THREE.PlaneGeometry(FIELD_HALF * 2, FIELD_HALF * 2, seg, seg);
-    geo.rotateX(-Math.PI / 2);
-    this.near = new THREE.Mesh(geo, this.material);
+    this.near = new THREE.Mesh(this.grid(), this.material);
     this.near.receiveShadow = true;
     this.near.frustumCulled = false;
     this.farGeo = buildFarRing();
@@ -255,6 +88,14 @@ export class Ground {
     this.far.receiveShadow = false;
     this.far.frustumCulled = false;
     scene.add(this.near, this.far);
+  }
+
+  private grid() {
+    const seg = this.field.res - 1;
+    const g = new THREE.PlaneGeometry(FIELD_HALF * 2, FIELD_HALF * 2, seg, seg);
+    g.rotateX(-Math.PI / 2);
+    g.deleteAttribute('uv');
+    return g;
   }
 
   /** Copy baked heights into the grid and re-shape the ring for progress `p`. */
@@ -269,17 +110,21 @@ export class Ground {
       const x = fp.getX(k);
       const z = fp.getZ(k);
       const inner = Math.max(Math.abs(x), Math.abs(z)) < FIELD_HALF;
-      fp.setY(k, heightAt(x, z, p) - (inner ? 0.25 : 0));
+      fp.setY(k, heightAt(x, z, p) - (inner ? 0.4 : 0));
     }
     fp.needsUpdate = true;
     this.farGeo.computeVertexNormals();
+  }
+
+  dispose() {
+    this.scene.remove(this.near, this.far);
   }
 }
 
 /** Square rings from just inside the field's edge out to the horizon. */
 function buildFarRing(): THREE.BufferGeometry {
-  const rings = [86, 89.5, 93, 98, 105, 115, 130, 150, 180, 225, 290, 380, 520, 750, 1100, 1700, 2600];
-  const perSide = 56;
+  const rings = [86, 89.5, 93, 97, 102, 108, 115, 123, 132, 142, 154, 168, 185, 205, 230, 265, 320, 400, 540, 800, 1300];
+  const perSide = 72;
   const perRing = perSide * 4;
   const verts: number[] = [];
   for (const h of rings) {

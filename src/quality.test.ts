@@ -30,11 +30,18 @@ describe('tiers', () => {
     expect(stepDown('medium')).toBe('low');
     expect(stepDown('low')).toBeNull();
   });
-  it('keeps less understory and no bloom on lower tiers', () => {
-    expect(tierSettings('low').understoryKeep).toBe(0.4);
-    expect(tierSettings('medium').understoryKeep).toBe(0.7);
+  it('keeps fewer plants and no bloom on lower tiers', () => {
+    expect(tierSettings('low').plantKeep).toBeLessThan(tierSettings('medium').plantKeep);
+    expect(tierSettings('medium').plantKeep).toBeLessThan(tierSettings('high').plantKeep);
     expect(tierSettings('high').bloom).toBe(true);
     expect(tierSettings('medium').bloom).toBe(false);
+  });
+  it('spends less on grass on lower tiers', () => {
+    const cost = (t: 'low' | 'medium' | 'high') =>
+      tierSettings(t).grass.reduce((n, g) => n + Math.floor(g.size / g.spacing) ** 2 * g.blades * (g.segments * 2 - 1), 0);
+    expect(cost('low')).toBeLessThan(cost('medium'));
+    expect(cost('medium')).toBeLessThan(cost('high'));
+    expect(cost('high')).toBeLessThan(900_000);
   });
 });
 

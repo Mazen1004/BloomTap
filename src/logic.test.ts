@@ -15,6 +15,7 @@ import {
   treesThisMonth,
   type Session,
 } from './logic';
+import { keepClear } from './layout';
 
 describe('progress and stages', () => {
   it('clamps progress to 0..1', () => {
@@ -55,9 +56,12 @@ describe('tree placement', () => {
     }
   });
 
-  it('plants palms early, broadleaf in the woodland and tall canopy trees in the jungle', () => {
+  it('plants mostly palms early, broadleaf in the woodland and tall canopy trees in the jungle', () => {
     const kinds = Array.from({ length: 60 }, (_, i) => treePlacement(i, 60).kind);
-    expect(kinds.slice(0, 23).every((k) => k === 'palm')).toBe(true);
+    const early = kinds.slice(0, 23);
+    expect(early.filter((k) => k === 'palm').length).toBeGreaterThan(early.length * 0.6);
+    expect(early).not.toContain('tall');
+    expect(kinds[0]).toBe('palm');
     expect(kinds.slice(25, 44)).toContain('broadleaf');
     expect(kinds.slice(46)).toContain('tall');
     expect(kinds.slice(46)).not.toContain('palm');
@@ -69,6 +73,26 @@ describe('tree placement', () => {
       expect(Math.hypot(t.x, t.z)).toBeGreaterThan(waterRadius(1) + 1);
       expect(nearestOnStream(t.x, t.z).distance).toBeGreaterThan(STREAM_CLEARANCE - 0.6);
     }
+  });
+
+  it('keeps trees off the path, the landmarks and the start view', () => {
+    for (let i = 0; i < 60; i++) {
+      const t = treePlacement(i, 60);
+      expect(keepClear(t.x, t.z)).toBe(false);
+    }
+  });
+
+  it('leaves room between trees', () => {
+    const trees = Array.from({ length: 60 }, (_, i) => treePlacement(i, 60));
+    for (let i = 0; i < 60; i++) {
+      for (let j = 0; j < i; j++) expect(Math.hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z)).toBeGreaterThan(2);
+    }
+  });
+
+  it('does not move earlier trees when later ones are asked for first', () => {
+    const late = treePlacement(50, 61);
+    expect(treePlacement(3, 61)).toEqual(treePlacement(3, 61));
+    expect(treePlacement(50, 61)).toEqual(late);
   });
 
   it('spreads trees out instead of piling them on the map edge', () => {

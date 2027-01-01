@@ -1,0 +1,360 @@
+// One shading model for the whole world. Soft two-step light with a tinted
+// shade colour (never black), light bounced up from the ground, a warm rim
+// toward the sun, and haze that melts into the same gradient the sky uses.
+import * as THREE from 'three';
+import { PAL, PALETTE_GLSL } from './palette';
+
+/** Uniforms shared by every material. Mutate `.value`, never replace. */
+export const shared = {
+  uTime: { value: 0 },
+  uField: { value: null as THREE.Texture | null },
+  uField2: { value: null as THREE.Texture | null },
+  uFieldHalf: { value: 90 },
+  uFieldRes: { value: 241 },
+  /** x, z, radius, active (1 while a new tree's life is spreading). */
+  uGrow: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uWindDir: { value: new THREE.Vector2(0.86, 0.5).normalize() },
+  uWindStrength: { value: 1 },
+  /** Player's feet: grass bends away from them. */
+  uPlayer: { value: new THREE.Vector3(0, 0, 12) },
+  /** Progress through the month, 0..1. */
+  uProgress: { value: 0 },
+  uGreenR: { value: 0 },
+  uPoolLevel: { value: -0.45 },
+  /** Toward the light. */
+  uSunDir: { value: new THREE.Vector3(0.6, 0.6, 0.2).normalize() },
+  /** Where the sun is drawn in the sky (a little lower and further ahead than the light). */
+  uSunDisc: { value: new THREE.Vector3(0.6, 0.4, -0.7).normalize() },
+  uHaze: { value: 0.15 },
+  /** Shadows fade out past this distance from the player. */
+  uShadowReach: { value: 40 },
+};
+
+const SHARED_GLSL = /* glsl */ `
+uniform float uTime;
+uniform sampler2D uField;
+uniform sampler2D uField2;
+uniform float uFieldHalf;
+uniform float uFieldRes;
+uniform vec4 uGrow;
+uniform vec2 uWindDir;
+uniform float uWindStrength;
+uniform vec3 uPlayer;
+uniform float uProgress;
+uniform float uGreenR;
+uniform float uPoolLevel;
+uniform vec3 uSunDir;
+uniform vec3 uSunDisc;
+uniform float uHaze;
+uniform float uShadowReach;
+${PALETTE_GLSL}
+`;
+
+export const NOISE_GLSL = /* glsl */ `
+float bt_hash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float bt_noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(bt_hash(i), bt_hash(i + vec2(1.0, 0.0)), u.x),
+             mix(bt_hash(i + vec2(0.0, 1.0)), bt_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+// Two octaves, roughly 0..1.
+float bt_soft(vec2 p) { return bt_noise(p) * 0.68 + bt_noise(p * 2.1 + 17.1) * 0.32; }
+`;
+
+/** The baked field (height, life, path, water), growth and wind. */
+export const FIELD_GLSL = /* glsl */ `
+vec2 fieldUV(vec2 xz) {
+  vec2 t = (xz + uFieldHalf) / (2.0 * uFieldHalf);
+  return t * ((uFieldRes - 1.0) / uFieldRes) + 0.5 / uFieldRes;
+}
+bool inField(vec2 xz) { return abs(xz.x) < uFieldHalf && abs(xz.y) < uFieldHalf; }
+// How far the newest tree's life has spread: 1 = show the new state here.
+float growMix(vec2 xz) {
+  if (uGrow.w < 0.5) return 1.0;
+  return smoothstep(uGrow.z, uGrow.z - 2.0, distance(xz, uGrow.xy));
+}
+// 1 on the crest of the ring of new life as it ripples outward.
+float growRing(vec2 xz) {
+  if (uGrow.w < 0.5) return 0.0;
+  float d = distance(xz, uGrow.xy) - uGrow.z + 1.2;
+  return exp(-d * d * 0.9) * smoothstep(13.0, 6.0, uGrow.z);
+}
+// Life outside the baked field: a soft estimate from the spring's reach.
+float farLife(vec2 xz) {
+  float wob = (bt_noise(xz * 0.04) - 0.5) * 22.0;
+  return uGreenR > 0.0 ? smoothstep(uGreenR + 6.0, uGreenR - 14.0, length(xz) + wob) : 0.0;
+}
+// x = height, y = life 0..1, z = plantable (0 in water, on the path, under props), w = wetness
+vec4 sampleField(vec2 xz) {
+  if (!inField(xz)) return vec4(0.0, farLife(xz), 1.0, 0.0);
+  vec2 uv = fieldUV(xz);
+  vec4 f = texture2D(uField, uv);
+  vec4 g = texture2D(uField2, uv);
+  return vec4(f.r, mix(f.b, f.g, growMix(xz)), f.a, g.r);
+}
+// Gusts of wind rolling over the land, 0..1.
+float windGust(vec2 xz) {
+  vec2 q = xz * 0.055 - uWindDir * uTime * 0.42;
+  return smoothstep(0.3, 0.8, bt_noise(q) * 0.75 + bt_noise(q * 2.3 + 3.1) * 0.25);
+}
+// Where the meadow has closed: a soft-edged, wobbly outline, not a gradient.
+float meadow(vec2 xz, float life) {
+  float n = bt_noise(xz * 0.34) * 0.6 + bt_noise(xz * 0.95 + 4.7) * 0.4;
+  return smoothstep(0.34, 0.46, life + (n - 0.5) * 0.42);
+}
+// Base colour of living ground. Grass blades use the same value at their
+// roots, so the carpet and the land under it are one surface.
+vec3 grassBase(vec2 xz) {
+  float n = bt_soft(xz * 0.085);
+  float m = bt_noise(xz * 0.3 + 31.0);
+  vec3 c = mix(cGrassB, cGrassA, smoothstep(0.34, 0.66, n + (m - 0.5) * 0.25));
+  return c;
+}
+`;
+
+export const SHADE_GLSL = /* glsl */ `
+// Light on a surface. lit: how much sun reaches it; ao: how open it is.
+vec3 btShade(vec3 albedo, vec3 N, vec3 V, float shadow, float ao, float wrap) {
+  float h = (dot(N, uSunDir) + wrap) / (1.0 + wrap);
+  float lit = smoothstep(0.0, 0.34, h) * 0.8 + smoothstep(0.42, 0.9, h) * 0.2;
+  lit *= shadow;
+  vec3 shade = cShade * (0.86 + 0.24 * N.y) * mix(0.62, 1.0, ao);
+  vec3 L = mix(shade, cSun * mix(0.85, 1.0, ao), lit);
+  L += cBounce * 0.2 * (0.5 - 0.5 * N.y) * ao;
+  vec3 c = albedo * L;
+  // A touch of extra saturation where light turns to shade.
+  float edge = lit * (1.0 - lit) * 4.0;
+  c *= mix(vec3(1.0), vec3(1.06, 0.98, 0.94), edge * 0.6);
+  // Rim of warm light on upper edges.
+  float f = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
+  c += cRim * (albedo * 0.7 + 0.1) * f * (0.12 + 0.5 * lit) * smoothstep(-0.25, 0.55, N.y) * ao;
+  return c;
+}
+// Sky colour in a direction; haze uses it too, so there is never a seam.
+vec3 btSky(vec3 d) {
+  float y = d.y;
+  vec3 c = mix(cSkyLow, cSkyMid, smoothstep(0.0, 0.2, y));
+  c = mix(c, cSkyTop, smoothstep(0.1, 0.62, y));
+  float s = max(dot(d, uSunDisc), 0.0);
+  c = mix(c, cGlow, pow(s, 7.0) * 0.45 + pow(s, 60.0) * 0.45);
+  return c;
+}
+vec3 btHaze(vec3 c, vec3 W) {
+  vec3 v = W - cameraPosition;
+  float d = length(v);
+  float k = 1.0 - exp(-pow(d * 0.01, 1.35) * uHaze * 1.9);
+  vec3 dir = v / max(d, 1e-3);
+  dir.y = max(dir.y, 0.0) * 0.35;
+  return mix(c, btSky(normalize(dir)), clamp(k, 0.0, 0.94));
+}
+// Soft shoulder: brights roll off together, so colours stay vivid instead of clipping.
+vec3 btGrade(vec3 c) {
+  float m = max(c.r, max(c.g, c.b));
+  float k = m > 0.82 ? (0.82 + 0.18 * (1.0 - exp(-(m - 0.82) / 0.18))) / m : 1.0;
+  return c * k;
+}
+`;
+
+/** Plants swaying: `w` is how much a vertex moves, `ph` its own phase. */
+export const SWAY_GLSL = /* glsl */ `
+vec3 btSway(vec3 W, vec3 root, float w, float ph) {
+  float g = windGust(root.xz);
+  float t = uTime;
+  float a = sin(t * 1.3 + root.x * 0.35 + root.z * 0.2) * 0.5 + 0.5;
+  vec2 main = uWindDir * (0.35 * a + 0.9 * g);
+  vec2 flutter = vec2(sin(t * 2.6 + ph * 6.28 + W.y), cos(t * 2.1 + ph * 9.1 + W.x)) * (0.16 + 0.2 * g);
+  vec3 o = vec3(0.0);
+  o.xz = (main + flutter) * w * uWindStrength;
+  o.y = (sin(t * 2.2 + ph * 12.0) * 0.1 - 0.12 * g) * w * uWindStrength;
+  return W + o;
+}
+`;
+
+export interface ToonOptions {
+  /** Code run on the world position: may change `W` (world), `N` (world normal), `col`, `dat`. */
+  vertex?: string;
+  vertexHead?: string;
+  /** Code that may change `albedo`, `N`, `ao`, `alpha`, `glow` (added light). */
+  fragment?: string;
+  fragmentHead?: string;
+  uniforms?: Record<string, THREE.IUniform>;
+  /** How strongly cast shadows darken it, 0..1. */
+  receive?: number;
+  /** Softer light wrap for foliage. */
+  wrap?: number;
+  side?: THREE.Side;
+  transparent?: boolean;
+  depthWrite?: boolean;
+  /** Instances with aTint.w = 1 pop up as the newest tree's ring of life reaches them. */
+  pops?: boolean;
+}
+
+/**
+ * The shared material. Geometry carries `aCol` (colour) and `aDat`
+ * (ao, sway, kind, random); instances may carry `aTint`.
+ * kind: 0 own colour; 1 leaf, 2 second leaf, 3 palm, 4 tall, 5 blossom,
+ * 6 trunk, 7 rock (aCol.r = position along that palette gradient), 8 glows,
+ * 9 petal (the instance's own colour).
+ */
+export function toonMaterial(o: ToonOptions = {}): THREE.ShaderMaterial {
+  const receive = (o.receive ?? 1).toFixed(3);
+  const wrap = (o.wrap ?? 0.25).toFixed(3);
+  const mat = new THREE.ShaderMaterial({
+    lights: true,
+    side: o.side ?? THREE.FrontSide,
+    transparent: o.transparent ?? false,
+    depthWrite: o.depthWrite ?? true,
+    uniforms: {},
+    defines: o.pops ? { POPS: 1 } : {},
+    vertexShader: /* glsl */ `
+#include <common>
+#include <shadowmap_pars_vertex>
+${SHARED_GLSL}
+${NOISE_GLSL}
+${FIELD_GLSL}
+${SWAY_GLSL}
+attribute vec3 aCol;
+attribute vec4 aDat;
+#ifdef USE_INSTANCING
+attribute vec4 aTint;
+#endif
+varying vec3 vCol;
+varying vec3 vN;
+varying vec3 vW;
+varying vec4 vDat;
+${o.vertexHead ?? ''}
+vec3 btRamp(vec3 a, vec3 b, float t) { return t < 0.0 ? a * (1.0 + t) : mix(a, b, t); }
+void main() {
+  #ifdef USE_INSTANCING
+  mat4 M = modelMatrix * instanceMatrix;
+  vec4 tint = aTint;
+  #else
+  mat4 M = modelMatrix;
+  vec4 tint = vec4(0.5, 0.5, 0.0, 0.0);
+  #endif
+  vec3 W = (M * vec4(position, 1.0)).xyz;
+  vec3 root = M[3].xyz;
+  vec3 N = normalize(mat3(M) * normal);
+  vec3 col = aCol;
+  vec4 dat = aDat;
+  float kind = dat.z;
+  if (kind > 0.5 && kind < 7.5) {
+    float t = clamp(aCol.r + (tint.y - 0.5) * 0.22, 0.0, 1.0);
+    if (kind < 1.5) {
+      // Broadleaf crowns: two families of green (or autumn gold) and blossom trees.
+      vec3 k1 = mix(cLeafShade, cLeafLight, t);
+      vec3 k2 = mix(cLeaf2Shade, cLeaf2Light, t);
+      vec3 k3 = mix(cBloomShade, cBloomLight, t);
+      col = mix(k1, k2, smoothstep(0.55, 0.75, tint.x));
+      col = mix(col, k3, step(0.5, tint.z));
+    }
+    else if (kind < 2.5) col = mix(cLeaf2Shade, cLeaf2Light, t);
+    else if (kind < 3.5) col = mix(cPalmShade, cPalmLight, t);
+    else if (kind < 4.5) col = mix(mix(cTallShade, cTallLight, t), mix(cLeafShade, cLeafLight, t), tint.x * 0.6);
+    else if (kind < 5.5) col = mix(cBloomShade, cBloomLight, t);
+    else if (kind < 6.5) col = mix(cTrunkShade, cTrunkLight, t);
+    else col = mix(cRockA, cRockB, t);
+  }
+  #ifdef USE_INSTANCING
+  // Petals take the instance's own colour.
+  if (kind > 8.5) col = tint.rgb * mix(vec3(0.72, 0.66, 0.78), vec3(1.0), aCol.r);
+  #endif
+  float kindOut = kind;
+  W = btSway(W, root, dat.y, dat.w + tint.x);
+  // Plants that arrive with the newest tree pop up as its ring of life reaches them.
+  #ifdef USE_INSTANCING
+  #ifdef POPS
+  if (tint.w > 0.5 && uGrow.w > 0.5) {
+    float gk = clamp((uGrow.z - distance(root.xz, uGrow.xy)) * 0.45, 0.0, 1.0);
+    float gs = gk * (1.0 + 0.45 * sin(gk * 3.1416));
+    W = root + (W - root) * vec3(mix(gs, sqrt(gs), 0.3), gs, mix(gs, sqrt(gs), 0.3));
+  }
+  #endif
+  #endif
+  // Where the surface looks up cast shadows; grass uses its root, so blades shade as one carpet.
+  vec3 shadowAt = W;
+  ${o.vertex ?? ''}
+  vec4 worldPosition = vec4(shadowAt, 1.0);
+  vec4 mvPosition = viewMatrix * vec4(W, 1.0);
+  vec3 transformedNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
+  #include <shadowmap_vertex>
+  vCol = col;
+  vN = N;
+  vW = W;
+  vDat = vec4(dat.xy, kindOut, dat.w);
+  gl_Position = projectionMatrix * mvPosition;
+}`,
+    fragmentShader: /* glsl */ `
+#include <common>
+#include <packing>
+uniform bool receiveShadow;
+#include <shadowmap_pars_fragment>
+#include <shadowmask_pars_fragment>
+${SHARED_GLSL}
+${NOISE_GLSL}
+${FIELD_GLSL}
+${SHADE_GLSL}
+varying vec3 vCol;
+varying vec3 vN;
+varying vec3 vW;
+varying vec4 vDat;
+${o.fragmentHead ?? ''}
+void main() {
+  vec3 albedo = vCol;
+  vec3 N = normalize(vN);
+  float ao = vDat.x;
+  float alpha = 1.0;
+  float receive = ${receive};
+  vec3 glow = vec3(0.0);
+  if (vDat.z > 7.5 && vDat.z < 8.5) glow = vCol * 0.9;
+  // Moss and grass creep over the tops of rocks as the land wakes up.
+  if (vDat.z > 6.5 && vDat.z < 7.5) {
+    float k = smoothstep(0.5, 0.78, N.y + (bt_noise(vW.xz * 1.3 + vW.y) - 0.5) * 0.35);
+    float life = inField(vW.xz) ? sampleField(vW.xz).y : farLife(vW.xz);
+    albedo = mix(albedo, mix(cMoss, grassBase(vW.xz), 0.4), k * smoothstep(0.05, 0.5, max(life, uGreenR > 0.0 ? smoothstep(uGreenR + 4.0, uGreenR - 8.0, length(vW.xz)) * 0.9 : 0.0)));
+  }
+  ${o.fragment ?? ''}
+  vec3 V = normalize(cameraPosition - vW);
+  float sh = receive > 0.0 ? getShadowMask() : 1.0;
+  float sd = distance(vW.xz, uPlayer.xz);
+  sh = mix(1.0, sh, receive * (1.0 - smoothstep(uShadowReach * 0.8, uShadowReach, sd)));
+  vec3 c = btShade(albedo, N, V, sh, ao, ${wrap}) + glow;
+  c = btGrade(btHaze(c, vW));
+  gl_FragColor = vec4(c, alpha);
+  #include <colorspace_fragment>
+}`,
+  });
+  Object.assign(mat.uniforms, THREE.UniformsUtils.clone(THREE.UniformsLib.lights), shared, PAL, o.uniforms ?? {});
+  return mat;
+}
+
+/** A plain shader with the shared uniforms and sky/haze functions, for effects. */
+export function fxMaterial(o: {
+  vertex: string;
+  fragment: string;
+  uniforms?: Record<string, THREE.IUniform>;
+  blending?: THREE.Blending;
+  transparent?: boolean;
+  depthWrite?: boolean;
+  depthTest?: boolean;
+  side?: THREE.Side;
+}): THREE.ShaderMaterial {
+  const head = `#include <common>\n${SHARED_GLSL}\n${NOISE_GLSL}\n${FIELD_GLSL}\n`;
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: head + SWAY_GLSL + o.vertex,
+    fragmentShader: head + SHADE_GLSL + o.fragment,
+    blending: o.blending ?? THREE.NormalBlending,
+    transparent: o.transparent ?? true,
+    depthWrite: o.depthWrite ?? false,
+    depthTest: o.depthTest ?? true,
+    side: o.side ?? THREE.DoubleSide,
+  });
+  Object.assign(mat.uniforms, shared, PAL, o.uniforms ?? {});
+  return mat;
+}

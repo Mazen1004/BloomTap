@@ -4,21 +4,25 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { greenRadius, nearestOnStream, POOL_LEVEL, treePlacement, waterRadius, type TreePlacement } from '../logic';
+import { greenRadius, nearestOnStream, POOL_LEVEL, treePlacement, type TreePlacement } from '../logic';
 import { FrameMonitor, pickTier, stepDown, tierSettings, type Tier, type TierSettings } from '../quality';
 import { smoothstep } from '../ecology';
+import { START } from '../layout';
+import { poolEdge, streamWaterAt } from '../terrain';
 import { Controls, EYE_HEIGHT, type Obstacle } from './controls';
-import { Field, Ground } from './ground';
-import { shared } from './shaders';
-import { SkySystem } from './sky';
-import { FieldLayers } from './fieldLayer';
+import { Field } from './field';
+import { Bursts } from './fx';
+import { Grass } from './grass';
+import { Ground } from './ground';
+import { Horizon } from './horizon';
+import { Life } from './life';
+import { setPalette } from './palette';
+import { Props, deckAt } from './props';
 import { Scatter } from './scatter';
-import { WELL, streamWaterAt } from '../terrain';
+import { SkySystem } from './sky';
+import { shared } from './toon';
 import { Trees } from './trees';
 import { Water } from './water';
-import { Well } from './well';
-import { Canopy } from './canopy';
-import { Life } from './life';
 
 export type Mode = 'walk' | 'flying' | 'overview';
 
@@ -57,8 +61,6 @@ export interface FrameContext {
   mode: Mode;
 }
 
-const START = { x: 0, z: 13.5, yaw: 0, pitch: -3 };
-
 export class World {
   readonly ready: Promise<void>;
   readonly controls: Controls;
@@ -66,7 +68,7 @@ export class World {
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 5000);
+  private camera = new THREE.PerspectiveCamera(58, 1, 0.1, 2600);
   private sky: SkySystem;
   private field: Field;
   private ground: Ground;
@@ -85,7 +87,7 @@ export class World {
   private paused = false;
   private running = false;
   private mode: Mode = 'walk';
-  private flight = { t: 0, from: new THREE.Vector3(), fromQ: new THREE.Quaternion(), dir: 1 as 1 | -1, angle: 0.9 };
+  private flight = { t: 0, from: new THREE.Vector3(), fromQ: new THREE.Quaternion(), dir: 1 as 1 | -1, angle: 0.35 };
   private state = { count: -1, goal: -1, p: -1 };
   private planted: TreePlacement[] = [];
   private resolveReady!: () => void;
@@ -104,19 +106,19 @@ export class World {
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.settings.antialias, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.62;
+    // Colours come out as the palette means them: the shared shader rolls off brights itself.
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Count every pass of a frame (bloom renders several).
     this.renderer.info.autoReset = false;
 
-    this.sky = new SkySystem(this.scene, this.renderer);
+    setPalette(0);
     this.field = new Field(this.settings.groundSegments);
     this.ground = new Ground(this.scene, this.field);
-
+    this.sky = new SkySystem(this.scene);
     this.controls = new Controls(canvas, opts.joystick, {
-      ground: (x, z) => this.field.heightAt(x, z),
+      ground: (x, z) => deckAt(x, z, this.state.p, this.field) ?? this.field.heightAt(x, z),
       waterDepth: (x, z) => this.waterDepth(x, z),
       obstacles: (x, z) => this.nearObstacles(x, z),
     });
@@ -150,63 +152,49 @@ export class World {
     };
   }
 
-  /** Build everything that loads asynchronously (trees, textures), then resolve `ready`. */
+  /** Build every model, then resolve `ready`. */
   private async build() {
+    // Let the page paint its controls first.
+    await new Promise((r) => setTimeout(r, 0));
     try {
-      await this.buildSystems();
+      this.trees = new Trees(this.scene);
+      this.scatter = new Scatter(this.scene);
+      this.props = new Props(this.scene);
+      this.bursts = new Bursts(this.scene);
+      this.systems.push(this.sky, new Horizon(this.scene), new Grass(this.scene), new Water(this.scene), this.props, this.scatter, this.trees, new Life(this.scene), this.bursts);
+      for (const sys of this.systems) sys.setTier?.(this.settings);
     } catch (err) {
       console.error('BloomTap world:', err);
     }
     // Re-apply state now that every system exists.
     const { count, goal, p } = this.state;
+    const grow = this.pendingGrow;
     if (count >= 0) {
       this.state.count = -1;
-      this.setState(count, goal, p, false);
+      this.setState(count, goal, p, grow);
     }
-    this.trees?.setSapling(this.saplingGrowth);
     this.isReady = true;
+    this.setSapling(this.saplingGrowth);
     // Let the GPU compile shaders with a first frame before saying we're ready.
     this.renderFrame(0);
     this.resolveReady();
-    this.pendingGrow?.();
-    this.pendingGrow = null;
+    if (grow) this.startGrow(this.planted[this.planted.length - 1]);
+    this.pendingGrow = false;
   }
 
-  private pendingGrow: (() => void) | null = null;
-
-  private async buildSystems() {
-    this.fieldLayers = new FieldLayers(this.scene, this.settings);
-    this.scatter = new Scatter(this.scene, this.settings);
-    this.water = new Water(this.scene);
-    this.water.setEnv(this.sky.env);
-    this.well = new Well(this.scene);
-    this.systems.push(this.fieldLayers, this.scatter, this.water, this.well);
-    this.trees = new Trees(this.scene, this.settings.antialias);
-    this.trees.setTier(this.settings);
-    this.canopy = new Canopy(this.scene, this.sky.sun);
-    this.canopy.setTier(this.settings);
-    this.life = new Life(this.scene, this.settings);
-    this.systems.push(this.canopy, this.life);
-    this.onGrowStart = (tree) => this.life?.burstAt(tree, this.field.heightAt(tree.x, tree.z));
-    await this.trees.build();
-    this.systems.push(this.trees);
-  }
-
-  private canopy: Canopy | null = null;
-  private life: Life | null = null;
-
-  private water: Water | null = null;
-  private well: Well | null = null;
+  /** A tree finished before the world was ready: show it growing once it is. */
+  private pendingGrow = false;
   private trees: Trees | null = null;
-
-  private fieldLayers: FieldLayers | null = null;
   private scatter: Scatter | null = null;
+  private props: Props | null = null;
+  private bursts: Bursts | null = null;
 
   /** Rebuild the list of things the player can't walk through. */
   private collectObstacles() {
-    const list: Obstacle[] = [{ x: WELL.x, z: WELL.z, r: WELL.radius }];
+    const list: Obstacle[] = [];
     if (this.trees) list.push(...this.trees.obstacles());
     if (this.scatter) list.push(...this.scatter.obstacles);
+    if (this.props) list.push(...this.props.obstacles);
     this.obstacleGrid.clear();
     for (const o of list) {
       const key = this.cellKey(o.x, o.z);
@@ -233,15 +221,14 @@ export class World {
     const s = this.settings;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, s.pixelRatio));
     this.renderer.shadowMap.enabled = s.shadows;
-    this.sky.configureShadows(s.shadows, s.shadowMapSize, s.tier === 'high' ? 42 : 34);
     for (const sys of this.systems) sys.setTier?.(s);
     if (s.bloom && !this.composer) {
       // Multisampled, so leaves stay smooth with bloom on.
       const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      // High threshold: only the sun and glints bloom, so looking at the sky doesn't white out.
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.16, 0.25, 4.0);
+      // Only the sun, foam, lanterns and sparkles glow.
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 0.9);
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
     } else if (!s.bloom && this.composer) {
@@ -260,7 +247,7 @@ export class World {
     this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
     // Wider view on tall phone screens.
-    this.camera.fov = w < h ? 78 : 68;
+    this.camera.fov = w < h ? 72 : 58;
     this.camera.updateProjectionMatrix();
   }
 
@@ -276,11 +263,9 @@ export class World {
   private pendingCam: [number, number, number, number] | null = null;
 
   private waterDepth(x: number, z: number): number {
-    // Pool and stream are baked into the field; depth = surface - land.
-    const r = Math.hypot(x, z);
-    const wr = waterRadius(Math.max(0, this.state.p));
+    if (deckAt(x, z, this.state.p, this.field) !== null) return 0;
     const h = this.field.heightAt(x, z);
-    if (wr > 0 && r < wr + 0.5 && h < POOL_LEVEL) return POOL_LEVEL - h;
+    if (h < POOL_LEVEL && poolEdge(x, z, Math.max(0, this.state.p)) < 0.3) return POOL_LEVEL - h;
     return this.streamDepth(x, z, h);
   }
 
@@ -303,14 +288,13 @@ export class World {
     for (let i = 0; i < count; i++) this.planted.push(treePlacement(i, goal));
     const prevP = grew ? Math.max(0, (count - 1) / goal) : progress;
     const prevTrees = grew ? this.planted.slice(0, -1) : this.planted;
-    this.field.bake(progress, this.planted, Math.min(prevP, progress), prevTrees);
+    setPalette(progress);
     shared.uProgress.value = progress;
     shared.uGreenR.value = greenRadius(progress);
-    shared.uWaterR.value = waterRadius(progress);
     shared.uPoolLevel.value = POOL_LEVEL;
+    const occluders = [...(this.trees?.occluders(this.planted) ?? []), ...(this.props?.occluders(progress) ?? [])];
+    this.field.bake(progress, this.planted, Math.min(prevP, progress), prevTrees, occluders);
     this.ground.update(progress);
-    this.sky.setProgress(progress);
-    this.water?.setEnv(this.sky.env);
     const ctx: StateContext = { p: progress, count, goal, trees: this.planted, field: this.field, prevP: Math.min(prevP, progress), growing: grew };
     for (const sys of this.systems) sys.setState?.(ctx);
     this.collectObstacles();
@@ -319,19 +303,36 @@ export class World {
       this.pendingCam = null;
       this.controls.set(x, z, yaw, pitch);
     }
+    shared.uGrow.value.w = 0;
     if (grew) {
-      const start = () => this.startGrow(this.planted[count - 1]);
-      if (this.isReady) start();
-      else this.pendingGrow = start;
-    } else {
-      shared.uGrow.value.w = 0;
+      if (this.isReady) this.startGrow(this.planted[count - 1]);
+      else this.pendingGrow = true;
     }
     this.kick();
   }
 
   setSapling(growth: number | null) {
     this.saplingGrowth = growth;
-    this.trees?.setSapling(growth);
+    if (!this.trees || !this.isReady) return;
+    this.trees.setSapling(growth);
+    if (growth !== null && !this.trees.saplingShown) this.trees.plantSapling(this.saplingSpot());
+  }
+
+  /** A clear patch a few steps in front of the player, a little to the left of the middle. */
+  private saplingSpot(): THREE.Vector3 {
+    const p = this.controls.position;
+    const at = (x: number, z: number) => new THREE.Vector3(x, this.field.heightAt(x, z), z);
+    for (const d of [3.6, 4.4, 2.9, 5.4]) {
+      for (const off of [0.3, 0.15, 0.45, 0, -0.2, 0.7, -0.5]) {
+        const a = this.controls.yaw + off;
+        const x = p.x - Math.sin(a) * d;
+        const z = p.z - Math.cos(a) * d;
+        if (this.field.plantableAt(x, z) < 0.6 || this.field.slopeAt(x, z) > 0.5) continue;
+        if (this.nearObstacles(x, z).some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.7)) continue;
+        return at(x, z);
+      }
+    }
+    return at(START.x - 1.4, START.z - 3.6);
   }
 
   private saplingGrowth: number | null = null;
@@ -370,7 +371,8 @@ export class World {
       geometries: i.memory.geometries,
       textures: i.memory.textures,
       tier: this.tier,
-      fog: '#' + this.sky.fog.color.getHexString(),
+      /** Seconds since the newest tree began to spring up, or null. */
+      growing: this.growAnim ? +this.growAnim.t.toFixed(2) : null,
       fps: Math.round(this.fps),
       mode: this.mode,
       player: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) },
@@ -387,25 +389,41 @@ export class World {
     this.onModeChange?.(m);
   }
 
-  private growAnim: { t: number; tree: TreePlacement } | null = null;
+  private growAnim: { t: number; tree: TreePlacement; wait: number } | null = null;
 
   /** The newest tree springs up and life spreads out from its foot. */
   private startGrow(tree: TreePlacement) {
-    this.growAnim = { t: 0, tree };
     shared.uGrow.value.set(tree.x, tree.z, 0, 1);
-    this.onGrowStart?.(tree);
+    let wait = 0.25;
     // Turn toward it if it's out of view.
     if (this.mode === 'walk') {
       const p = this.controls.position;
       const want = Math.atan2(-(tree.x - p.x), -(tree.z - p.z));
       let d = want - this.controls.yaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      const halfFov = THREE.MathUtils.degToRad(this.camera.fov * this.camera.aspect * 0.4);
-      if (Math.abs(d) > halfFov) this.turn = { from: this.controls.yaw, to: this.controls.yaw + d, t: 0 };
+      const halfFov = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect) * 0.8;
+      if (Math.abs(d) > halfFov) {
+        const to = this.controls.yaw + d;
+        // A sweeping turn, or a cut when the system asks for less motion.
+        if (this.reducedMotion) this.controls.yaw = to;
+        else {
+          this.turn = { from: this.controls.yaw, to, t: 0 };
+          wait = 1.1;
+        }
+      }
     }
+    this.growAnim = { t: 0, tree, wait };
   }
 
-  onGrowStart?: (tree: TreePlacement) => void;
+  private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /** The beat where it pops out of the ground. */
+  private popTree(tree: TreePlacement) {
+    const c = this.trees?.startPop();
+    if (c) this.bursts?.fire(c.at, new THREE.Vector3(tree.x, this.field.heightAt(tree.x, tree.z), tree.z), c.spread);
+    if (this.props) this.props.popping = true;
+  }
+
   private turn: { from: number; to: number; t: number } | null = null;
 
   /** Restart the render loop if it stopped. */
@@ -448,14 +466,6 @@ export class World {
     shared.uPlayer.value.set(player.x, player.y - EYE_HEIGHT, player.z);
     const ctx: FrameContext = { time: this.time, dt, camera: this.camera, player, mode: this.mode };
     for (const sys of this.systems) sys.update?.(ctx);
-    // Keep the shadow box a little ahead of the player.
-    const focus = new THREE.Vector3();
-    if (this.mode === 'walk') {
-      this.camera.getWorldDirection(focus);
-      focus.y = 0;
-      focus.normalize().multiplyScalar(this.settings.tier === 'high' ? 14 : 10).add(player);
-    }
-    this.sky.update(this.camera.position, focus, this.time, this.mode !== 'walk');
     this.renderer.info.reset();
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
@@ -464,9 +474,12 @@ export class World {
   private updateCamera(dt: number) {
     if (this.growAnim) {
       const g = this.growAnim;
+      const before = g.t;
       g.t += dt;
-      shared.uGrow.value.z = smoothstep(0, 4.5, g.t) * 10 + g.t * 0.6;
-      if (g.t > 6) {
+      if (before < g.wait && g.t >= g.wait) this.popTree(g.tree);
+      const u = Math.max(0, g.t - g.wait - 0.3);
+      shared.uGrow.value.z = u * 2.6 + u * u * 0.9;
+      if (u > 5.5) {
         shared.uGrow.value.w = 0;
         this.growAnim = null;
       }
@@ -485,9 +498,9 @@ export class World {
     }
     const f = this.flight;
     f.angle += dt * 0.035;
-    const orbit = new THREE.Vector3(Math.sin(f.angle) * 78, 66, Math.cos(f.angle) * 78);
+    const orbit = new THREE.Vector3(Math.sin(f.angle) * 66, 46, Math.cos(f.angle) * 66);
     const orbitQ = new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().lookAt(orbit, new THREE.Vector3(0, -4, 0), new THREE.Vector3(0, 1, 0)),
+      new THREE.Matrix4().lookAt(orbit, new THREE.Vector3(0, 0, -3), new THREE.Vector3(0, 1, 0)),
     );
     if (this.mode === 'overview') {
       this.camera.position.copy(orbit);
@@ -495,7 +508,7 @@ export class World {
       return;
     }
     // Flying between the two.
-    f.t = Math.min(1, f.t + dt / 2.4);
+    f.t = this.reducedMotion ? 1 : Math.min(1, f.t + dt / 2.4);
     const k = smoothstep(0, 1, f.dir === 1 ? f.t : 1 - f.t);
     this.controls.apply(this.camera);
     const walkPos = this.camera.position.clone();
