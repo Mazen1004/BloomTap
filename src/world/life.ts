@@ -308,23 +308,24 @@ void main() {
 
 // Sunbeams: soft slabs of light that lean with the sun and turn to face you.
 const BEAM_VERT = /* glsl */ `
-attribute vec4 aSeed; // x, z, width, phase
+attribute vec4 aSeed; // x, z, width, phase (negative: stands at x, z in metres, else tiles round the player)
 varying vec2 vQ;
 varying float vA;
 uniform float uBeams;
 void main() {
   float tile = 44.0;
   vec2 xz = aSeed.xy * tile;
-  xz = xz + tile * floor((uPlayer.xz - xz) / tile + 0.5);
+  bool placed = aSeed.w < 0.0;
+  xz = placed ? aSeed.xy : xz + tile * floor((uPlayer.xz - xz) / tile + 0.5);
   vec3 foot = vec3(xz.x, sampleField(xz).x - 0.5, xz.y);
   vec3 axis = normalize(vec3(0.5, 1.0, -0.22));
-  float len = 17.0;
+  float len = placed ? 24.0 : 17.0;
   vec3 mid = foot + axis * len * (position.y * 0.5 + 0.5);
   vec3 side = normalize(cross(axis, cameraPosition - mid));
   float w = aSeed.z * mix(1.25, 0.8, position.y * 0.5 + 0.5);
   vec3 p = mid + side * position.x * w;
   float d = distance(xz, uPlayer.xz);
-  vA = uBeams * (0.7 + 0.3 * sin(uTime * 0.35 + aSeed.w * 6.28)) * smoothstep(3.0, 8.0, d) * (1.0 - smoothstep(tile * 0.36, tile * 0.48, d));
+  vA = uBeams * (0.7 + 0.3 * sin(uTime * 0.35 + aSeed.w * 6.28)) * smoothstep(3.0, 8.0, d) * (placed ? 1.5 : 1.0 - smoothstep(tile * 0.36, tile * 0.48, d));
   vQ = position.xy;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
@@ -333,20 +334,26 @@ varying vec2 vQ;
 varying float vA;
 void main() {
   float x = abs(vQ.x);
-  float soft = smoothstep(1.0, 0.35, x);
+  float soft = smoothstep(1.0, 0.72, x) * 0.7 + smoothstep(0.62, 0.4, x) * 0.3;
   float streak = 0.75 + 0.25 * bt_noise(vec2(vQ.x * 4.0, 1.0));
-  float y = smoothstep(-1.0, -0.55, vQ.y) * smoothstep(1.0, 0.3, vQ.y);
+  float y = smoothstep(-1.0, -0.55, vQ.y) * smoothstep(1.0, -0.1, vQ.y);
   gl_FragColor = vec4(cGlow, soft * streak * y * vA);
   #include <colorspace_fragment>
 }`;
 
-function quads(n: number, seed: number, fill: (rnd: () => number) => number[]): THREE.InstancedBufferGeometry {
+/** A few shafts over the rock and the pool, the rest in the forest round the player. */
+function beamQuads(): THREE.InstancedBufferGeometry {
+  const placed = [[-9.5, -13, 0.9], [-7.2, -12, 0.45], [-1.6, -11.5, 1.0], [0.6, -12.5, 0.4], [6.4, -10.5, 1.2], [9.2, -12, 0.5], [13.5, -13, 0.9], [-14, -5, 0.8]];
+  return quads(18, 21, (r, i) => (i < placed.length ? [...placed[i], -0.1 - r() * 0.8] : [r(), r(), 0.5 + r() * 0.9, r()]));
+}
+
+function quads(n: number, seed: number, fill: (rnd: () => number, i: number) => number[]): THREE.InstancedBufferGeometry {
   const rnd = mulberry32(seed);
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   g.setIndex([0, 1, 2, 0, 2, 3]);
   const data: number[] = [];
-  for (let i = 0; i < n; i++) data.push(...fill(rnd));
+  for (let i = 0; i < n; i++) data.push(...fill(rnd, i));
   g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(data), 4));
   g.instanceCount = n;
   return g;
@@ -381,7 +388,7 @@ export class Life implements System {
     const four = (r: () => number) => [r(), r(), r(), r()];
     this.motes = new THREE.Mesh(quads(180, 5, four), fxMaterial({ vertex: MOTE_VERT, fragment: MOTE_FRAG, blending: THREE.AdditiveBlending }));
     this.petals = new THREE.Mesh(quads(46, 6, four), fxMaterial({ vertex: PETAL_VERT, fragment: PETAL_FRAG, transparent: false, depthWrite: true, uniforms: { uTop: this.uTop, uShare: this.uShare } }));
-    this.beams = new THREE.Mesh(quads(15, 21, (r) => [r(), r(), 1.1 + r() * 1.9, r()]), fxMaterial({ vertex: BEAM_VERT, fragment: BEAM_FRAG, blending: THREE.AdditiveBlending, uniforms: { uBeams: this.uBeams } }));
+    this.beams = new THREE.Mesh(beamQuads(), fxMaterial({ vertex: BEAM_VERT, fragment: BEAM_FRAG, blending: THREE.AdditiveBlending, uniforms: { uBeams: this.uBeams } }));
     for (const m of [this.motes, this.petals, this.beams]) {
       m.frustumCulled = false;
       m.renderOrder = 5;

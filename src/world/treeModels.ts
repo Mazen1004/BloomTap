@@ -159,6 +159,8 @@ function fromPlan(plan: Plan, seed: number): TreeModel {
         swayAt: (t) => (main ? 0.02 * t : 0.03 + 0.05 * t),
         aoAt: (t) => (main ? 0.55 + 0.45 * Math.min(1, t * 5) : 0.9 - 0.3 * t),
       }, far ? undefined : lobes);
+      // A round knuckle where the trunk forks.
+      if (main) body.add(ico(far ? 0 : 2), place(pts[n - 1].clone().add(V(0, -r1 * 0.1, 0)), [0, 0, 0], V(r1 * 1.1, r1 * 1.25, r1 * 1.1)), (_, nn) => grad(0.66 + 0.2 * nn.y), { kind: KIND.trunk, sway: 0.02 });
     }
     crown(body, far ? body : shell, plan.puffs, { kind: plan.kind, seed, detail: far ? 1 : 3, leaves: far ? plan.leaves * 0.34 : plan.leaves, leafSize: plan.leafSize * (far ? 1.7 : 1), sway: 0.1 });
     if (!far && plan.vines) vines(body, plan, seed);
@@ -374,7 +376,7 @@ export function oldTree(p: number): { body: THREE.BufferGeometry; shell: THREE.B
 /** A sapling at growth 0..1: a sprout, then a little tree with a round crown and first blossoms. */
 export function saplingModel(g: number): THREE.BufferGeometry {
   const m = new Model();
-  const h = 0.34 + 0.95 * g;
+  const h = 0.42 + 0.46 * g;
   const lean = 0.06 + 0.05 * g;
   const pts = bend(h, 7, lean, 0.02, 0.35);
   m.tube(pts, pts.map((_, i) => (0.032 + 0.045 * g) * (1.25 - 0.55 * (i / 6))), 8, (t) => grad(0.35 + 0.5 * t), { kind: g > 0.45 ? KIND.trunk : KIND.leaf2, swayAt: (t) => 0.05 * t });
@@ -408,14 +410,14 @@ export function saplingModel(g: number): THREE.BufferGeometry {
   }
   if (g > 0.3) {
     const k = THREE.MathUtils.smoothstep(g, 0.25, 0.9);
-    const r = 0.16 + 0.34 * k;
+    const r = 0.16 + 0.22 * k;
     const c = top.clone().add(V(0, r * 0.75, 0));
     const puffs = [
       { c, r: V(r, r * 0.92, r) },
       { c: c.clone().add(V(-r * 0.75, -r * 0.25, r * 0.2)), r: V(r * 0.66, r * 0.6, r * 0.66) },
       { c: c.clone().add(V(r * 0.75, -r * 0.2, -r * 0.1)), r: V(r * 0.68, r * 0.6, r * 0.68) },
     ];
-    crown(m, m, puffs, { kind: KIND.leaf2, seed: 9, detail: 3, leaves: 34, leafSize: 0.15, sway: 0.04, accent: { kind: KIND.bloom, share: 0.3 * k } });
+    crown(m, m, puffs, { kind: KIND.leaf2, seed: 9, detail: 3, leaves: 42, leafSize: 0.12, sway: 0.04, accent: { kind: KIND.bloom, share: 0.3 * k } });
   }
   return m.build();
 }

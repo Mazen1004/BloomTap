@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   TREE_PATCH,
   birdCount,
-  canopyCover,
-  fogDensity,
   gridPlacement,
   grassHeight,
   layerAmount,
@@ -42,24 +40,15 @@ describe('layerAmount', () => {
   });
 });
 
-describe('grass, fog, birds and canopy', () => {
+describe('grass and birds', () => {
   it('grows grass from ankle to past the knee', () => {
     expect(grassHeight(0)).toBe(0);
     expect(grassHeight(0.05)).toBeLessThan(0.35);
     expect(grassHeight(1)).toBeGreaterThan(0.8);
   });
-  it('is dusty in the desert, clear at the oasis and misty in the jungle', () => {
-    expect(fogDensity(0)).toBeGreaterThan(fogDensity(0.3));
-    expect(fogDensity(1)).toBeGreaterThan(fogDensity(0));
-  });
   it('adds birds as the land greens', () => {
     expect(birdCount(0)).toBe(0);
     expect(birdCount(1)).toBeGreaterThan(birdCount(0.2));
-  });
-  it('has no canopy before the woodland and never a closed one', () => {
-    expect(canopyCover(0.3)).toBe(0);
-    expect(canopyCover(1)).toBeGreaterThan(0.5);
-    expect(canopyCover(1)).toBeLessThan(0.9);
   });
 });
 

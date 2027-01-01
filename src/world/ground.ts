@@ -30,6 +30,11 @@ float pathK = smoothstep(0.32, 0.5, pn);
 // Living ground.
 float mead = meadow(xz, life) * smoothstep(0.02, 0.35, F.z + 0.35 * step(0.9, F2.r));
 vec3 grass = grassBase(xz);
+// Further off, where tufts thin out, painted clumps and flower drifts stand in for them.
+float afar = smoothstep(16.0, 44.0, d);
+float cl = bt_noise(xz * 0.62 + 5.0) * 0.6 + bt_noise(xz * 1.5) * 0.4;
+grass = mix(grass, cGrassTip, smoothstep(0.56, 0.64, cl) * 0.34 * afar);
+grass = mix(grass, cGrassB * 0.9, smoothstep(0.42, 0.34, cl) * 0.5 * afar);
 float gust = windGust(xz);
 grass = mix(grass, cGrassTip, gust * 0.13);
 vec3 col = mix(sand, cDry, smoothstep(0.0, 0.5, mead) * 0.85);

@@ -46,6 +46,7 @@ export class Controls {
   private moved = false;
   private eyeY = EYE_HEIGHT;
   private bob = 0;
+  private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -221,7 +222,7 @@ export class Controls {
       this.bob += dt * speed * 2.2;
     }
     const ground = this.query.ground(p.x, p.z);
-    const target = ground + EYE_HEIGHT + Math.sin(this.bob) * 0.025;
+    const target = ground + EYE_HEIGHT + (this.still ? 0 : Math.sin(this.bob) * 0.025);
     // Ease the eye over bumps; never sink below the land.
     this.eyeY += (target - this.eyeY) * Math.min(1, dt * 10);
     this.eyeY = Math.max(this.eyeY, ground + 1.2);

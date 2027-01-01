@@ -189,6 +189,8 @@ function steppingStones(f: Field): Model {
     const n = V(f.heightAt(x - e, z) - f.heightAt(x + e, z), 2 * e, f.heightAt(x, z - e) - f.heightAt(x, z + e)).normalize();
     const M = new THREE.Matrix4().compose(V(x, y + 0.01, z), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), n).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), rnd() * 6)), V(s * 1.15, 0.09, s * 0.92));
     const k = rnd();
+    // Flat stones only lie where the path is walkable.
+    if (n.y < 0.9) continue;
     m.add(ico(2), M, (_, nn) => hex('#b9a3a8').lerp(hex('#fff0dc'), THREE.MathUtils.clamp(nn.y * 0.75 + 0.1 + k * 0.15, 0, 1)), { ao: (p) => THREE.MathUtils.clamp(0.7 + (p.y - y) * 5, 0, 1) });
   }
   return m;
@@ -198,7 +200,7 @@ const LANTERNS: [number, number, number][] = [
   [-5.3, 8.4, 0.3],
   [5.7, 5.6, 0.4],
   [11.3, 1.9, 2.6],
-  [5.6, -9.0, 2.9],
+  [9.3, -8.9, 2.4],
   [1.3, -13.9, 0.2],
   [-10.6, 0.6, 0.5],
 ];
@@ -560,6 +562,13 @@ export class Props implements System {
     for (const k of [-1.62, 1.62]) this.obstacles.push({ x: ARCH.x + c * k, z: ARCH.z - s * k, r: 0.6 });
     if (p >= 0.16) for (const [x, z] of LANTERNS) this.obstacles.push({ x, z, r: 0.15 });
     if (p >= 0.24) this.obstacles.push({ x: CAMP.x, z: CAMP.z, r: 1.5 }, { x: FIRE.x, z: FIRE.z, r: 0.75 });
+    if (p >= BRIDGE.from) {
+      // The handrails keep you on the deck.
+      for (const s of [-1, 1]) for (let i = 0; i <= 10; i++) {
+        const a = (i / 5 - 1) * BRIDGE.half;
+        this.obstacles.push({ x: BRIDGE.x + BRIDGE.dx * a - BRIDGE.dz * 0.9 * s, z: BRIDGE.z + BRIDGE.dz * a + BRIDGE.dx * 0.9 * s, r: 0.12 });
+      }
+    }
     if (p >= 0.56) this.obstacles.push({ x: BIG_MUSHROOMS.x, z: BIG_MUSHROOMS.z, r: 0.5 });
 
     const hasFire = p >= 0.24;

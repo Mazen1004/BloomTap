@@ -87,7 +87,7 @@ export class World {
   private paused = false;
   private running = false;
   private mode: Mode = 'walk';
-  private flight = { t: 0, from: new THREE.Vector3(), fromQ: new THREE.Quaternion(), dir: 1 as 1 | -1, angle: 0.35 };
+  private flight = { t: 0, from: new THREE.Vector3(), fromQ: new THREE.Quaternion(), dir: 1 as 1 | -1, angle: 0.2, orbit: 50 };
   private state = { count: -1, goal: -1, p: -1 };
   private planted: TreePlacement[] = [];
   private resolveReady!: () => void;
@@ -315,15 +315,20 @@ export class World {
     this.saplingGrowth = growth;
     if (!this.trees || !this.isReady) return;
     this.trees.setSapling(growth);
-    if (growth !== null && !this.trees.saplingShown) this.trees.plantSapling(this.saplingSpot());
+    if (growth !== null && !this.trees.saplingShown) {
+      const at = this.saplingSpot();
+      // Bigger when it has to stand further off.
+      const d = Math.hypot(at.x - this.controls.position.x, at.z - this.controls.position.z);
+      this.trees.plantSapling(at, Math.min(1.7, Math.max(1, d / 4.4)));
+    };
   }
 
-  /** A clear patch a few steps in front of the player, a little to the left of the middle. */
+  /** A clear patch a few steps in front of the player, above the Plant button on screen. */
   private saplingSpot(): THREE.Vector3 {
     const p = this.controls.position;
     const at = (x: number, z: number) => new THREE.Vector3(x, this.field.heightAt(x, z), z);
-    for (const d of [3.6, 4.4, 2.9, 5.4]) {
-      for (const off of [0.3, 0.15, 0.45, 0, -0.2, 0.7, -0.5]) {
+    for (const d of [5.2, 6.2, 7.2, 4.2, 3.2]) {
+      for (const off of [0.2, 0.12, 0.28, 0.04, -0.1]) {
         const a = this.controls.yaw + off;
         const x = p.x - Math.sin(a) * d;
         const z = p.z - Math.cos(a) * d;
@@ -332,7 +337,7 @@ export class World {
         return at(x, z);
       }
     }
-    return at(START.x - 1.4, START.z - 3.6);
+    return at(p.x - Math.sin(this.controls.yaw + 0.3) * 3, p.z - Math.cos(this.controls.yaw + 0.3) * 3);
   }
 
   private saplingGrowth: number | null = null;
@@ -348,6 +353,8 @@ export class World {
     f.t = 0;
     f.dir = this.mode === 'walk' ? 1 : -1;
     if (f.dir === 1) {
+      // Further out as the land grows.
+      f.orbit = 40 + 18 * smoothstep(0, 1, this.state.p);
       f.from.copy(this.camera.position);
       f.fromQ.copy(this.camera.quaternion);
       if (document.pointerLockElement) document.exitPointerLock();
@@ -498,7 +505,7 @@ export class World {
     }
     const f = this.flight;
     if (!this.reducedMotion) f.angle += dt * 0.035;
-    const orbit = new THREE.Vector3(Math.sin(f.angle) * 66, 46, Math.cos(f.angle) * 66);
+    const orbit = new THREE.Vector3(Math.sin(f.angle) * f.orbit, f.orbit * 0.68, Math.cos(f.angle) * f.orbit);
     const orbitQ = new THREE.Quaternion().setFromRotationMatrix(
       new THREE.Matrix4().lookAt(orbit, new THREE.Vector3(0, 0, -3), new THREE.Vector3(0, 1, 0)),
     );

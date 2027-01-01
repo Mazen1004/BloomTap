@@ -59,25 +59,10 @@ export function grassHeight(p: number): number {
   return 0.3 + 0.6 * smoothstep(0.02, 0.95, p);
 }
 
-/** Exponential fog density: dusty desert, clear oasis, misty jungle. */
-export function fogDensity(p: number): number {
-  const dusty = 0.0075;
-  const clear = 0.0032;
-  const misty = 0.0115;
-  if (p < 0.25) return lerp(dusty, clear, smoothstep(0, 0.25, p));
-  return lerp(clear, misty, smoothstep(0.35, 1, p));
-}
-
 /** Birds circling overhead. */
 export function birdCount(p: number): number {
   if (p <= 0) return 0;
   return Math.round(2 + 16 * smoothstep(0.05, 1, p));
-}
-
-/** Share of the sky blocked by high leaves over lush land (0 before the woodland). */
-export function canopyCover(p: number): number {
-  if (p < 0.4) return 0;
-  return 0.72 * smoothstep(0.4, 1, p);
 }
 
 /** Radius of the patch of life around a planted tree, metres. */

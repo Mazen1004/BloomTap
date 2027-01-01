@@ -322,9 +322,9 @@ export function rock(m: Model, at: THREE.Vector3, r: THREE.Vector3, seed: number
   const gp = g.attributes.position;
   const rnd = mulberry32(seed * 31 + 5);
   // Cut planes give it broad faces.
-  const cuts = Array.from({ length: 9 }, () => ({
+  const cuts = Array.from({ length: 11 }, () => ({
     n: V(rnd() * 2 - 1, rnd() * 1.6 - 0.6, rnd() * 2 - 1).normalize(),
-    d: 0.66 + rnd() * 0.22,
+    d: 0.6 + rnd() * 0.2,
   }));
   cuts.push({ n: V(0, 1, 0), d: o.flat ?? 0.72 });
   const rot = new THREE.Matrix4().makeRotationY(o.rotY ?? rnd() * 6.28);

@@ -173,31 +173,41 @@ export class SkySystem implements System {
       l.shadow.map?.dispose();
       l.shadow.map = null;
     }
-    const e = t.shadowReach;
-    const cam = l.shadow.camera;
-    cam.left = -e;
-    cam.right = e;
-    cam.top = e;
-    cam.bottom = -e;
-    cam.near = 1;
-    cam.far = 150;
-    cam.updateProjectionMatrix();
+    this.reach = t.shadowReach;
+    this.air = null;
+    l.shadow.camera.near = 1;
+    l.shadow.camera.far = 190;
     l.shadow.bias = -0.0006;
     l.shadow.normalBias = 0.09;
-    l.shadow.radius = t.tier === 'low' ? 2 : 3.2;
-    shared.uShadowReach.value = e * 0.95;
+    l.shadow.radius = t.tier === 'high' ? 1.7 : 1.3;
   }
+
+  /** From the air the shadow box covers the whole map, and the air is clearer. */
+  private frame(air: boolean) {
+    if (air === this.air) return;
+    this.air = air;
+    const e = air ? 62 : this.reach;
+    const cam = this.light.shadow.camera;
+    cam.left = cam.bottom = -e;
+    cam.right = cam.top = e;
+    cam.updateProjectionMatrix();
+    shared.uShadowReach.value = e * (air ? 1.4 : 0.95);
+  }
+  private air: boolean | null = null;
+  private reach = 40;
 
   setState() {
     direction(LIGHT_AZIMUTH, mood.elevation, shared.uSunDir.value);
     direction(DISC_AZIMUTH, mood.elevation * 0.2 + 9.5, shared.uSunDisc.value);
-    shared.uHaze.value = mood.haze;
   }
 
   update(ctx: FrameContext) {
     this.clouds.rotation.y = ctx.time * 0.0009;
     // The shadow box sits a little ahead of the player, snapped to whole
     // texels so shadow edges don't crawl while walking.
+    const air = ctx.mode !== 'walk';
+    this.frame(air);
+    shared.uHaze.value += ((air ? mood.haze * 0.3 : mood.haze) - shared.uHaze.value) * (ctx.dt > 0 ? Math.min(1, ctx.dt * 2) : 1);
     const l = this.light;
     const f = ctx.camera.getWorldDirection(V());
     f.y = 0;
@@ -211,7 +221,7 @@ export class SkySystem implements System {
     local.y = Math.round(local.y / texel) * texel;
     const at = local.applyQuaternion(q);
     l.target.position.copy(at);
-    l.position.copy(at).addScaledVector(dir, 75);
+    l.position.copy(at).addScaledVector(dir, 95);
     l.target.updateMatrixWorld();
   }
 }

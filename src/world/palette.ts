@@ -263,7 +263,7 @@ const STAGES: Stage[] = [
     // Jungle: lush, misty teal with clear sunbeams.
     at: 1,
     colors: {
-      skyTop: '#2fb6d2',
+      skyTop: '#22acd0',
       skyMid: '#8be6d2',
       skyLow: '#d3f5d2',
       glow: '#fff9cc',
@@ -271,18 +271,18 @@ const STAGES: Stage[] = [
       cloudLight: '#ffffff',
       cloudShade: '#a4dcd8',
       sun: '#fff7d2',
-      shade: '#78a4cc',
+      shade: '#6f9fc8',
       bounce: '#86c468',
       rim: '#ecffb0',
       sandA: '#f2d79a',
       sandB: '#dcb47a',
       path: '#f3d8a0',
       grassA: '#58c452',
-      grassB: '#27a05a',
+      grassB: '#1f9656',
       grassTip: '#b6ec62',
       dry: '#a8cc58',
-      rockA: '#6f7c84',
-      rockB: '#c9c8a4',
+      rockA: '#75786e',
+      rockB: '#dccda0',
       moss: '#57b84e',
       leafShade: '#14805e',
       leafLight: '#86de55',
@@ -294,8 +294,8 @@ const STAGES: Stage[] = [
       tallLight: '#74d85c',
       bloomShade: '#e8569a',
       bloomLight: '#ffc2dc',
-      trunkShade: '#6a5160',
-      trunkLight: '#c4976f',
+      trunkShade: '#74505a',
+      trunkLight: '#d09c6c',
       waterShallow: '#90f6d6',
       waterDeep: '#0790b0',
       foam: '#ffffff',
@@ -305,7 +305,7 @@ const STAGES: Stage[] = [
     sunPower: 1.02,
     shadePower: 1.0,
     elevation: 48,
-    haze: 0.3,
+    haze: 0.2,
   },
 ];
 
@@ -342,11 +342,6 @@ export function setPalette(p: number): void {
   PAL.cBounce.value.multiplyScalar(mix(s0.shadePower, s1.shadePower) * 0.8);
   mood.elevation = mix(s0.elevation, s1.elevation);
   mood.haze = mix(s0.haze, s1.haze);
-}
-
-/** A palette colour as it is now (linear), for things built on the CPU. */
-export function paletteColor(name: keyof Key): THREE.Color {
-  return PAL[uniformName(name)].value;
 }
 
 /** Flower colours, chosen to sit together over every green. */

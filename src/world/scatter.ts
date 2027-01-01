@@ -45,6 +45,8 @@ interface Species {
 }
 
 const green = (g: GridPoint): [number, number, number, number] => [g.b, g.c, 0, 0];
+/** One bush in four is in full blossom. */
+const blossomSome = (g: GridPoint): [number, number, number, number] => [g.b, g.c, (g.b * 7.7) % 1 < 0.26 ? 1 : 0, 0];
 /** Flowers of a colour grow together in drifts. */
 const petals = (shift: number) => (g: GridPoint): [number, number, number, number] => {
   const k = Math.floor((valueNoise(g.x * 0.085 + shift * 31, g.z * 0.085 - shift * 17) * 1.4 - 0.2) * FLOWERS.length + g.b * 1.1 + shift * 2 + 12) % FLOWERS.length;
@@ -74,11 +76,11 @@ function species(): Species[] {
     { geometry: flower(0), spacing: 0.72, seed: 31, range: 30, cast: false, max: 1500, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.5, 0.64, drift(s.x, s.z, 0.14, 5)), size: (g) => 0.72 + g.b * 0.42, tint: petals(0) },
     { geometry: flower(1), spacing: 0.85, seed: 32, range: 28, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.56, 0.68, drift(s.x, s.z, 0.12, 11)), size: (g) => 0.75 + g.b * 0.4, tint: petals(1) },
     { geometry: flower(2), spacing: 0.8, seed: 33, range: 30, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.58, 0.68, drift(s.x, s.z, 0.1, 19)), size: (g) => 0.85 + g.b * 0.5, tint: petals(2) },
-    { geometry: tallGrass(), spacing: 1.6, seed: 35, range: 40, cast: false, max: 600, chance: (s) => 0.5 * layerAmount('weeds', s.p) * meadow(s, 0.38) * smoothstep(0.42, 0.66, drift(s.x, s.z, 0.17, 23)) * notInView(s.x, s.z, 0.8), size: (g) => 0.75 + g.b * 0.55, tint: green },
-    { geometry: bush(0), spacing: 4.2, seed: 41, range: 75, cast: true, max: 260, chance: (s) => (0.12 + 0.5 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * smoothstep(0.36, 0.6, drift(s.x, s.z, 0.08, 29)) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.8, tint: green },
+    { geometry: tallGrass(), spacing: 1.35, seed: 35, range: 40, cast: false, max: 600, chance: (s) => 0.5 * layerAmount('weeds', s.p) * meadow(s, 0.38) * smoothstep(0.38, 0.6, drift(s.x, s.z, 0.17, 23)) * notInView(s.x, s.z, 0.8), size: (g) => 0.75 + g.b * 0.55, tint: green },
+    { geometry: bush(0), spacing: 4.2, seed: 41, range: 75, cast: true, max: 260, chance: (s) => (0.12 + 0.5 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * smoothstep(0.36, 0.6, drift(s.x, s.z, 0.08, 29)) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.8, tint: blossomSome },
     { geometry: bush(1), spacing: 5.2, seed: 43, range: 60, cast: true, max: 140, chance: (s) => (0.1 + 0.4 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.6, tint: petals(3) },
-    { geometry: fern(), spacing: 2.3, seed: 45, range: 32, cast: false, max: 260, chance: (s) => 0.55 * layerAmount('ferns', s.p) * meadow(s, 0.5) * smoothstep(0.45, 0.62, drift(s.x, s.z, 0.12, 37)) * notInView(s.x, s.z, 1.6), size: (g) => 0.7 + g.b * 0.6, tint: green },
-    { geometry: bigLeaf(), spacing: 3.3, seed: 47, range: 36, cast: true, max: 160, chance: (s) => 0.6 * smoothstep(0.55, 0.95, s.p) * meadow(s, 0.5) * smoothstep(0.42, 0.62, drift(s.x, s.z, 0.1, 43)) * notInView(s.x, s.z, 2.6), size: (g) => 0.75 + g.b * 0.6, tint: green },
+    { geometry: fern(), spacing: 2.3, seed: 45, range: 32, cast: false, max: 260, chance: (s) => 0.6 * layerAmount('ferns', s.p) * meadow(s, 0.5) * smoothstep(0.38, 0.55, drift(s.x, s.z, 0.12, 37)) * notInView(s.x, s.z, 1.6), size: (g) => 0.7 + g.b * 0.6, tint: green },
+    { geometry: bigLeaf(), spacing: 3.3, seed: 47, range: 36, cast: true, max: 160, chance: (s) => 0.6 * smoothstep(0.55, 0.95, s.p) * meadow(s, 0.5) * smoothstep(0.38, 0.56, drift(s.x, s.z, 0.1, 43)) * notInView(s.x, s.z, 2.6), size: (g) => 0.75 + g.b * 0.6, tint: green },
     { geometry: mushrooms(false), spacing: 2.4, seed: 49, range: 22, cast: false, max: 160, chance: (s) => 0.4 * smoothstep(0.4, 0.8, s.p) * meadow(s, 0.5) * smoothstep(0.55, 0.7, drift(s.x, s.z, 0.13, 47)), size: (g) => 0.8 + g.b * 0.8, tint: green },
     {
       geometry: reeds(),
@@ -189,7 +191,7 @@ export class Scatter implements System {
     for (const l of this.layers) {
       l.inst.clear();
       // From the air only what reads at that size.
-      const range = air ? (l.s.cast ? 90 : 0) : l.s.range * this.tier.plantReach;
+      const range = air ? (l.s.cast ? 90 : l.s.tint !== green && this.tier.tier === 'high' ? 34 : 0) : l.s.range * this.tier.plantReach;
       for (const it of l.items) {
         const d = Math.hypot(it.x - c.x, it.z - c.z);
         if (d > range) continue;

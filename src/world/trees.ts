@@ -161,7 +161,7 @@ export class Trees implements System {
       const tallShare = smoothstep(0.62, 0.9, p) * 0.62;
       const kind: TreeKind = r1 < tallShare ? 'tall' : r1 > 0.93 ? 'palm' : 'broadleaf';
       const s = (kind === 'tall' ? 0.9 : 0.78) + r2 * 0.4;
-      out.push({ x, y: ctx.field.heightAt(x, z), z, scale: s, rot: r3 * 6.28, tint: [r4, r2, kind === 'broadleaf' && r4 > 0.46 && r4 < 0.54 ? 1 : 0, 0], key: `${kind}${Math.floor(r3 * 7) % TREE_VARIANTS}`, far: false, fresh: false });
+      out.push({ x, y: ctx.field.heightAt(x, z), z, scale: s, rot: r3 * 6.28, tint: [r4, r2, kind === 'broadleaf' && r4 > 0.44 && r4 < 0.58 ? 1 : 0, 0], key: `${kind}${Math.floor(r3 * 7) % TREE_VARIANTS}`, far: false, fresh: false });
       made++;
     }
     // Forested hills beyond the map, in groves.
@@ -262,8 +262,9 @@ export class Trees implements System {
   }
 
   /** Put the sapling's bed here. */
-  plantSapling(at: THREE.Vector3) {
+  plantSapling(at: THREE.Vector3, size: number) {
     this.sapling.position.copy(at);
+    this.sapling.scale.setScalar(size);
     this.sapling.visible = true;
     this.planted = 0;
     this.builtGrowth = -1;
@@ -299,15 +300,18 @@ export class Trees implements System {
     this.last.set(c.x, c.z);
     this.view.set(ctx.camera);
     for (const b of this.batches.values()) for (const i of [b.body, b.shell, b.far]) i.clear();
-    const near = ctx.mode === 'walk' ? this.tier.treeNear : 1e3;
+    const near = this.tier.treeNear;
+    // The light palm is plain, and there are few of them: keep the full one longer.
+    const palms = Math.max(28, near);
     for (const t of this.trees) {
       const b = this.batches.get(t.key)!;
       const d = Math.hypot(t.x - c.x, t.z - c.z);
+      const close = k ? Math.hypot(t.x, t.z) < 38 : d < (t.key.startsWith('palm') ? palms : near);
       const at = V(t.x, t.y - 0.05, t.z);
       // Behind the player only a shadow could matter, and only nearby.
       const hidden = !k && d > 9 && this.view.behind(t.x - c.x, t.z - c.z, d);
       if (hidden && (t.far || d > near * 0.8)) continue;
-      if (!t.far && d < near) {
+      if (!t.far && close) {
         b.body.add(at, t.rot, t.scale, t.tint);
         // From the air the smooth bodies are enough on lower tiers.
         if (!hidden && (ctx.mode === 'walk' || this.tier.tier === 'high')) b.shell.add(at, t.rot, t.scale, t.tint);

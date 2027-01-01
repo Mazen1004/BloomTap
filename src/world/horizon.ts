@@ -82,7 +82,7 @@ varying float vH;
 varying vec3 vW3;
 varying float vLayer;
 void main() {
-  float k = smoothstep(0.1, 0.55, uProgress);
+  float k = smoothstep(0.3, 0.7, uProgress);
   float top = mix(aDry, aGreen, k);
   vec3 p = position;
   float t = p.y;

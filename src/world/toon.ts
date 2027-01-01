@@ -51,6 +51,8 @@ ${PALETTE_GLSL}
 `;
 
 export const NOISE_GLSL = /* glsl */ `
+// Opposite normals can cancel out between vertices; fall back to straight up.
+vec3 btUnit(vec3 v) { float l = dot(v, v); return l > 1e-10 ? v * inversesqrt(l) : vec3(0.0, 1.0, 0.0); }
 float bt_hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -88,7 +90,9 @@ float growRing(vec2 xz) {
 // Life outside the baked field: a soft estimate from the spring's reach.
 float farLife(vec2 xz) {
   float wob = (bt_noise(xz * 0.04) - 0.5) * 22.0;
-  return uGreenR > 0.0 ? smoothstep(uGreenR + 6.0, uGreenR - 14.0, length(xz) + wob) : 0.0;
+  // By the end of the month it has run on over the hills.
+  float R = uGreenR + 130.0 * smoothstep(0.78, 1.0, uProgress);
+  return uGreenR > 0.0 ? smoothstep(R + 6.0, R - 14.0, length(xz) + wob) : 0.0;
 }
 // x = height, y = life 0..1, z = plantable (0 in water, on the path, under props), w = wetness
 vec4 sampleField(vec2 xz) {
@@ -155,6 +159,7 @@ vec3 btHaze(vec3 c, vec3 W) {
 }
 // Soft shoulder: brights roll off together, so colours stay vivid instead of clipping.
 vec3 btGrade(vec3 c) {
+  c = clamp(c, 0.0, 8.0);
   float m = max(c.r, max(c.g, c.b));
   float k = m > 0.82 ? (0.82 + 0.18 * (1.0 - exp(-(m - 0.82) / 0.18))) / m : 1.0;
   return c * k;
@@ -224,12 +229,12 @@ attribute vec4 aDat;
 #ifdef USE_INSTANCING
 attribute vec4 aTint;
 #endif
-varying vec3 vCol;
-varying vec3 vN;
+// Centroid: on slivers the pixel centre can lie outside the triangle, which throws colours far out of range.
+centroid varying vec3 vCol;
+centroid varying vec3 vN;
 varying vec3 vW;
-varying vec4 vDat;
+centroid varying vec4 vDat;
 ${o.vertexHead ?? ''}
-vec3 btRamp(vec3 a, vec3 b, float t) { return t < 0.0 ? a * (1.0 + t) : mix(a, b, t); }
 void main() {
   #ifdef USE_INSTANCING
   mat4 M = modelMatrix * instanceMatrix;
@@ -240,7 +245,7 @@ void main() {
   #endif
   vec3 W = (M * vec4(position, 1.0)).xyz;
   vec3 root = M[3].xyz;
-  vec3 N = normalize(mat3(M) * normal);
+  vec3 N = btUnit(mat3(M) * normal);
   vec3 col = aCol;
   vec4 dat = aDat;
   float kind = dat.z;
@@ -261,6 +266,8 @@ void main() {
     else if (kind < 6.5) col = mix(cTrunkShade, cTrunkLight, t);
     else col = mix(cRockA, cRockB, t);
   }
+  // No two crowns quite alike: cooler and deeper to warmer and brighter.
+  if (kind > 0.5 && kind < 4.5) col *= mix(vec3(0.72, 0.9, 1.06), vec3(1.2, 1.07, 0.8), fract(tint.x * 3.7 + 0.15));
   // Stems, reeds and tall grass belong to the meadow, not to the trees.
   if (kind > 9.5) col = mix(cGrassB * 0.72, cGrassTip, clamp(aCol.r, 0.0, 1.0) * 0.85);
   #ifdef USE_INSTANCING
@@ -297,33 +304,61 @@ void main() {
 #include <packing>
 uniform bool receiveShadow;
 #include <shadowmap_pars_fragment>
-#include <shadowmask_pars_fragment>
+// A fixed, smooth kernel: three's own rotates its samples per pixel, which
+// shows as grain on broad flat shading.
+float btShadow() {
+  #if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 0
+  if (!receiveShadow) return 1.0;
+  vec3 c = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+  c.z += directionalLightShadows[0].shadowBias;
+  if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
+  vec2 r = directionalLightShadows[0].shadowRadius / directionalLightShadows[0].shadowMapSize;
+  float s = texture(directionalShadowMap[0], c) * 4.0;
+  s += texture(directionalShadowMap[0], vec3(c.xy + vec2(r.x, 0.0), c.z)) * 2.0;
+  s += texture(directionalShadowMap[0], vec3(c.xy - vec2(r.x, 0.0), c.z)) * 2.0;
+  s += texture(directionalShadowMap[0], vec3(c.xy + vec2(0.0, r.y), c.z)) * 2.0;
+  s += texture(directionalShadowMap[0], vec3(c.xy - vec2(0.0, r.y), c.z)) * 2.0;
+  s += texture(directionalShadowMap[0], vec3(c.xy + r, c.z));
+  s += texture(directionalShadowMap[0], vec3(c.xy - r, c.z));
+  s += texture(directionalShadowMap[0], vec3(c.xy + vec2(r.x, -r.y), c.z));
+  s += texture(directionalShadowMap[0], vec3(c.xy + vec2(-r.x, r.y), c.z));
+  return s / 16.0;
+  #else
+  return 1.0;
+  #endif
+}
 ${SHARED_GLSL}
 ${NOISE_GLSL}
 ${FIELD_GLSL}
 ${SHADE_GLSL}
-varying vec3 vCol;
-varying vec3 vN;
+// Centroid: on slivers the pixel centre can lie outside the triangle, which throws colours far out of range.
+centroid varying vec3 vCol;
+centroid varying vec3 vN;
 varying vec3 vW;
-varying vec4 vDat;
+centroid varying vec4 vDat;
 ${o.fragmentHead ?? ''}
 void main() {
   vec3 albedo = vCol;
-  vec3 N = normalize(vN);
-  float ao = vDat.x;
+  vec3 N = btUnit(vN);
+  float ao = clamp(vDat.x, 0.0, 1.0);
   float alpha = 1.0;
   float receive = ${receive};
   vec3 glow = vec3(0.0);
   if (vDat.z > 7.5 && vDat.z < 8.5) glow = vCol * 0.9;
   // Moss and grass creep over the tops of rocks as the land wakes up.
   if (vDat.z > 6.5 && vDat.z < 7.5) {
+    // Broad dry-brush strokes and a few soft strata, so big stones don't read as clay.
+    vec3 q = inField(vW.xz) ? vW : vW * 0.085;
+    float br = bt_noise(vec2(dot(q.xz, vec2(0.8, 0.6)) * 1.1, q.y * 2.6 + bt_noise(q.xz * 0.7) * 2.0));
+    albedo = mix(albedo, cRockB, smoothstep(0.58, 0.66, br) * 0.34);
+    albedo = mix(albedo, cRockA * 0.9, smoothstep(0.36, 0.28, br) * 0.38);
     float k = smoothstep(0.5, 0.78, N.y + (bt_noise(vW.xz * 1.3 + vW.y) - 0.5) * 0.35);
-    float life = inField(vW.xz) ? sampleField(vW.xz).y : smoothstep(0.1, 0.45, uProgress);
+    float life = inField(vW.xz) ? sampleField(vW.xz).y : smoothstep(0.4, 0.75, uProgress);
     albedo = mix(albedo, mix(cMoss, grassBase(vW.xz), 0.4), k * smoothstep(0.05, 0.5, max(life, uGreenR > 0.0 ? smoothstep(uGreenR + 4.0, uGreenR - 8.0, length(vW.xz)) * 0.9 : 0.0)));
   }
   ${o.fragment ?? ''}
   vec3 V = normalize(cameraPosition - vW);
-  float sh = receive > 0.0 ? getShadowMask() : 1.0;
+  float sh = receive > 0.0 ? btShadow() : 1.0;
   float sd = distance(vW.xz, uPlayer.xz);
   sh = mix(1.0, sh, receive * (1.0 - smoothstep(uShadowReach * 0.8, uShadowReach, sd)));
   vec3 c = btShade(albedo, N, V, sh, ao, ${wrap}) + glow;

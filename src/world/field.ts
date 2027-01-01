@@ -120,6 +120,16 @@ export class Field {
         this.bytes[k * 4 + 3] = Math.round(path * 255);
       }
     }
+    // Nothing roots on the cliff face.
+    for (let j = 1; j < res - 1; j++) {
+      for (let i = 1; i < res - 1; i++) {
+        const k = j * res + i;
+        const slope = Math.hypot(this.heights[k + 1] - this.heights[k - 1], this.heights[k + res] - this.heights[k - res]) / (2 * step);
+        if (slope < 1) continue;
+        this.plantable[k] *= 1 - smoothstep(1, 1.5, slope);
+        this.half16[k * 4 + 3] = toH(this.plantable[k]);
+      }
+    }
     for (const o of occluders) this.stamp(o);
     this.tex.needsUpdate = true;
     this.tex2.needsUpdate = true;
