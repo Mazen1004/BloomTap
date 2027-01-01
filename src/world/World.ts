@@ -319,7 +319,7 @@ export class World {
       const at = this.saplingSpot();
       // Bigger when it has to stand further off.
       const d = Math.hypot(at.x - this.controls.position.x, at.z - this.controls.position.z);
-      this.trees.plantSapling(at, Math.min(1.7, Math.max(1, d / 4.4)));
+      this.trees.plantSapling(at, Math.min(1.9, Math.max(1, d / 4.4)));
     };
   }
 
@@ -327,8 +327,8 @@ export class World {
   private saplingSpot(): THREE.Vector3 {
     const p = this.controls.position;
     const at = (x: number, z: number) => new THREE.Vector3(x, this.field.heightAt(x, z), z);
-    for (const d of [5.2, 6.2, 7.2, 4.2, 3.2]) {
-      for (const off of [0.2, 0.12, 0.28, 0.04, -0.1]) {
+    for (const d of [8.4, 7.4, 6.4, 5.2, 4.2, 3.2]) {
+      for (const off of [0.06, -0.06, 0.14, 0.22, -0.2]) {
         const a = this.controls.yaw + off;
         const x = p.x - Math.sin(a) * d;
         const z = p.z - Math.cos(a) * d;
@@ -354,7 +354,7 @@ export class World {
     f.dir = this.mode === 'walk' ? 1 : -1;
     if (f.dir === 1) {
       // Further out as the land grows.
-      f.orbit = 40 + 18 * smoothstep(0, 1, this.state.p);
+      f.orbit = 40 + 13 * smoothstep(0, 1, this.state.p);
       f.from.copy(this.camera.position);
       f.fromQ.copy(this.camera.quaternion);
       if (document.pointerLockElement) document.exitPointerLock();

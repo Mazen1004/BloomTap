@@ -12,7 +12,7 @@ import { fxMaterial, toonMaterial } from './toon';
 import type { StateContext, System } from './World';
 
 const SURFACE_VERT = /* glsl */ `
-attribute vec3 aFlow; // flow x, flow z, edge distance (pool) or side -1..1 (stream)
+attribute vec3 aFlow; // pool: 0, 0, distance past the edge. stream: metres along, how much it is a stream, metres across
 varying vec3 vW2;
 varying vec3 vFlow;
 void main() {
@@ -26,6 +26,7 @@ varying vec3 vW2;
 varying vec3 vFlow;
 uniform float uStream;
 uniform vec3 uFall; // x, z, strength
+uniform vec3 uMouth; // where the stream leaves the pool: x, z, reach
 // Distance to the nearest cell border: soft, rounded light patterns.
 float cells(vec2 p, float t) {
   vec2 i = floor(p);
@@ -45,11 +46,12 @@ void main() {
   if (depth < 0.0) discard;
   float t = uTime;
   vec2 xz = vW2.xz;
-  vec2 q = xz - vFlow.xy * t * 0.9 * uStream;
-  float shape = smoothstep(0.02, mix(0.95, 0.5, uStream), depth);
+  vec2 q = uStream > 0.5 ? vec2(vFlow.z, vFlow.x - t * 0.8) : xz;
+  float st = uStream * vFlow.y;
+  float shape = smoothstep(0.02, mix(0.95, 0.5, st), depth);
   // Two soft steps from shallow to deep.
   shape = mix(shape, smoothstep(0.2, 0.34, shape) * 0.45 + smoothstep(0.6, 0.76, shape) * 0.55, 0.45);
-  vec3 c = mix(cWaterShallow, cWaterDeep, shape * mix(1.0, 0.7, uStream));
+  vec3 c = mix(cWaterShallow, cWaterDeep, shape * mix(1.0, 0.7, st));
   // Drifting light patterns.
   float w = bt_noise(q * 0.9 + t * 0.15);
   float ce = cells(q * vec2(0.85, 1.15) + w * 1.5, t * 0.7);
@@ -80,10 +82,8 @@ void main() {
   foam = max(foam, wave * 0.75);
   // Streaks carried by the stream.
   if (uStream > 0.5) {
-    vec2 fd = normalize(vFlow.xy);
-    float along = dot(xz, fd);
-    float s = bt_noise(vec2(along * 0.9 - t * 1.5, vFlow.z * 3.6 + bt_noise(xz * 0.6) * 1.2));
-    foam = max(foam, smoothstep(0.7, 0.82, s) * 0.55);
+    float s = bt_noise(vec2(vFlow.x * 0.9 - t * 1.5, vFlow.z * 2.6 + bt_noise(xz * 0.6) * 1.2));
+    foam = max(foam, smoothstep(0.7, 0.82, s) * 0.55 * st);
   }
   // Rings spreading from the waterfall.
   float fd2 = distance(xz, uFall.xy);
@@ -93,6 +93,8 @@ void main() {
   c = mix(c, cFoam, clamp(foam, 0.0, 1.0) * 0.95);
   float a = mix(0.72, 0.97, smoothstep(0.0, 0.6, depth));
   a = max(a, foam);
+  // The pool melts into the stream at its mouth.
+  if (uStream < 0.5 && uMouth.z > 0.0) a *= 1.0 - smoothstep(-1.5, -0.1, vFlow.z) * (1.0 - smoothstep(uMouth.z, uMouth.z + 0.9, distance(xz, uMouth.xy)));
   c = btGrade(btHaze(c * mix(vec3(1.0), cSun, 0.35), vW2));
   gl_FragColor = vec4(c, a);
   #include <colorspace_fragment>
@@ -187,11 +189,12 @@ export class Water implements System {
   private foam: Instances;
   private key = '';
   private uFall = { value: new THREE.Vector3(FALL.x, FALL.baseZ + 0.25, 0) };
+  private uMouth = { value: new THREE.Vector3() };
   private uLength = { value: 5 };
   private uWidth = { value: 1 };
 
   constructor(scene: THREE.Scene) {
-    const mat = (stream: number) => fxMaterial({ vertex: SURFACE_VERT, fragment: SURFACE_FRAG, side: THREE.FrontSide, uniforms: { uStream: { value: stream }, uFall: this.uFall } });
+    const mat = (stream: number) => fxMaterial({ vertex: SURFACE_VERT, fragment: SURFACE_FRAG, side: THREE.FrontSide, uniforms: { uStream: { value: stream }, uFall: this.uFall, uMouth: this.uMouth } });
     this.pool = new THREE.Mesh(new THREE.BufferGeometry(), mat(0));
     this.stream = new THREE.Mesh(new THREE.BufferGeometry(), mat(1));
     this.fall = new THREE.Mesh(new THREE.BufferGeometry(), fxMaterial({ vertex: FALL_VERT, fragment: FALL_FRAG, transparent: false, depthWrite: true, uniforms: { uLength: this.uLength, uWidth: this.uWidth } }));
@@ -249,7 +252,10 @@ export class Water implements System {
       }
     }
     for (const i of [this.pads, this.flowers, this.foam]) i.finish();
+    this.uMouth.value.z = 0;
     if (len > 0) {
+      const mouth = streamPath().find((q) => poolEdge(q.x, q.z, p) > -0.4);
+      if (mouth) this.uMouth.value.set(mouth.x, mouth.z, streamWidthAt(mouth.s, p) + 0.3);
       this.stream.geometry.dispose();
       this.stream.geometry = ribbon(len, p);
     }
@@ -294,7 +300,7 @@ function ribbon(len: number, p: number): THREE.BufferGeometry {
   for (let k = 0; k < pts.length - 1; k++) {
     const a = pts[k];
     const edge = poolEdge(a.x, a.z, p);
-    if (edge < -1.4 || a.s > len) continue;
+    if (edge < -2.4 || a.s > len) continue;
     const q = pts[Math.max(0, k - 1)];
     const b = pts[k + 1];
     const l = Math.hypot(b.x - q.x, b.z - q.z);
@@ -305,7 +311,7 @@ function ribbon(len: number, p: number): THREE.BufferGeometry {
     const y = streamWaterAt(a.s, p) - (edge < 0.8 ? 0.012 : 0);
     for (const s of [-1, 0, 1]) {
       pos.push(a.x - fz * w * s, y, a.z + fx * w * s);
-      flow.push(fx, fz, s);
+      flow.push(a.s, smoothstep(0, 4.5, edge), w * s);
     }
     if (rows > 0) {
       const i = rows * 3;

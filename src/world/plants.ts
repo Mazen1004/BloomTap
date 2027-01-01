@@ -128,7 +128,7 @@ export function bush(v: number): THREE.BufferGeometry {
   const m = new Model();
   const q = (x: number, y: number, z: number, r: number, k = 0.85): Puff => ({ c: V(x, y, z), r: V(r, r * k, r) });
   const puffs = v === 0 ? [q(0, 0.42, 0, 0.62), q(0.55, 0.3, 0.16, 0.44), q(-0.5, 0.32, -0.1, 0.46), q(0.08, 0.34, 0.52, 0.42)] : [q(0, 0.5, 0, 0.52, 1.05), q(0.42, 0.32, -0.2, 0.42), q(-0.36, 0.3, 0.24, 0.4)];
-  crown(m, m, puffs, { kind: v ? KIND.tall : KIND.leaf, seed: 31 + v, detail: 1, leaves: 11, leafSize: 0.27, sway: 0.05, accent: { kind: KIND.petal, share: v === 1 ? 0.5 : 0.0 } });
+  crown(m, m, puffs, { kind: v ? KIND.palm : KIND.leaf, seed: 31 + v, detail: 1, leaves: 11, leafSize: 0.27, sway: 0.05, accent: { kind: KIND.petal, share: v === 1 ? 0.5 : 0.0 } });
   return m.build();
 }
 

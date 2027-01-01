@@ -72,7 +72,8 @@ float bt_soft(vec2 p) { return bt_noise(p) * 0.68 + bt_noise(p * 2.1 + 17.1) * 0
 /** The baked field (height, life, path, water), growth and wind. */
 export const FIELD_GLSL = /* glsl */ `
 vec2 fieldUV(vec2 xz) {
-  vec2 t = (xz + uFieldHalf) / (2.0 * uFieldHalf);
+  // The grid is packed towards the middle: see PACK in field.ts.
+  vec2 t = 0.5 + asinh(xz * (sinh(2.0) / uFieldHalf)) / 4.0;
   return t * ((uFieldRes - 1.0) / uFieldRes) + 0.5 / uFieldRes;
 }
 bool inField(vec2 xz) { return abs(xz.x) < uFieldHalf && abs(xz.y) < uFieldHalf; }
@@ -261,7 +262,11 @@ void main() {
     }
     else if (kind < 2.5) col = mix(cLeaf2Shade, cLeaf2Light, t);
     else if (kind < 3.5) col = mix(cPalmShade, cPalmLight, t);
-    else if (kind < 4.5) col = mix(mix(cTallShade, cTallLight, t), mix(cLeafShade, cLeafLight, t), tint.x * 0.6);
+    else if (kind < 4.5) {
+      // Giants: mostly deep green, here and there one in flower.
+      col = mix(mix(cTallShade, cTallLight, t), mix(cLeafShade, cLeafLight, t), tint.x * 0.5);
+      col = mix(col, mix(cBloomShade, cBloomLight, t * 0.9), step(0.5, tint.z));
+    }
     else if (kind < 5.5) col = mix(cBloomShade, cBloomLight, t);
     else if (kind < 6.5) col = mix(cTrunkShade, cTrunkLight, t);
     else col = mix(cRockA, cRockB, t);

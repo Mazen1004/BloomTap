@@ -4,7 +4,7 @@
   "description": "One tap to plant a focus tree. Watch your month turn from desert to jungle.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f1c690",
-  "theme_color": "#2f7d32",
+  "background_color": "#ffe3b8",
+  "theme_color": "#ffc98a",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

@@ -526,11 +526,12 @@ export class Life implements System {
     if (this.weed.visible) {
       const k = (t * 0.045 + 0.42) % 1;
       const x = -34 + k * 68;
-      const z = 3.5 + Math.sin(k * 9) * 2.5;
+      // Along the open sand behind the spring rock, clear of everything that stands.
+      const z = -19 + Math.sin(k * 9) * 2;
       const b = Math.abs(Math.sin(k * 42));
-      this.weed.position.set(x, f.heightAt(x, z) + 0.42 + b * 0.5, z);
+      this.weed.position.set(x, f.heightAt(x, z) + 0.6 + b * 0.8, z);
       this.weed.rotation.set(0.3, 0, -x * 1.9);
-      this.weed.scale.setScalar(1.05);
+      this.weed.scale.setScalar(1.5);
     }
   }
 }

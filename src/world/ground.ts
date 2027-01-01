@@ -99,6 +99,9 @@ export class Ground {
     const seg = this.field.res - 1;
     const g = new THREE.PlaneGeometry(FIELD_HALF * 2, FIELD_HALF * 2, seg, seg);
     g.rotateX(-Math.PI / 2);
+    const pos = g.attributes.position;
+    const { res, lines } = this.field;
+    for (let k = 0; k < pos.count; k++) pos.setXYZ(k, lines[k % res], 0, lines[Math.floor(k / res)]);
     g.deleteAttribute('uv');
     return g;
   }

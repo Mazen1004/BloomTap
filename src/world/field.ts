@@ -5,9 +5,20 @@ import { TREE_PATCH, lifeAt, smoothstep, type Planted } from '../ecology';
 import { CAMP, FIRE, SIGN, WELL, pathDistance } from '../layout';
 import { nearestOnStream } from '../logic';
 import { heightAt, sampleGround, type StreamNear } from '../terrain';
+import { BRIDGE } from './props';
 import { shared } from './toon';
 
 export const FIELD_HALF = 90;
+
+// The grid is packed about twice as tightly around the pool as its average, and
+// loosely at the rim, so shores and steps are smooth where the player is.
+// `fieldUV` in toon.ts does the same mapping.
+const PACK = 2;
+const SPAN = FIELD_HALF / Math.sinh(PACK);
+/** World coordinate of grid line `t` (0..1 across the field). */
+const unpack = (t: number) => SPAN * Math.sinh(PACK * (2 * t - 1));
+/** Grid position 0..1 of a world coordinate. */
+const pack = (w: number) => 0.5 + Math.asinh(w / SPAN) / (2 * PACK);
 
 /** Something that stands on the land and darkens the ground at its foot. */
 export interface Occluder {
@@ -24,6 +35,7 @@ const CLEARINGS = [
   { x: SIGN.x, z: SIGN.z, r: 0.35 },
   { x: CAMP.x, z: CAMP.z, r: 1.9 },
   { x: FIRE.x, z: FIRE.z, r: 1.3 },
+  ...[-1.1, -0.7, 0, 0.7, 1.1].map((t) => ({ x: BRIDGE.x + BRIDGE.dx * BRIDGE.half * t, z: BRIDGE.z + BRIDGE.dz * BRIDGE.half * t, r: BRIDGE.width + 0.3 })),
 ];
 
 export class Field {
@@ -41,9 +53,12 @@ export class Field {
   /** Things that never move: nearest stream point and distance to the path, per cell. */
   private near: StreamNear[] = [];
   private path: Float32Array;
+  /** World coordinate of each grid line, the same along x and z. */
+  readonly lines: Float32Array;
 
   constructor(segments: number) {
     this.res = segments + 1;
+    this.lines = Float32Array.from({ length: this.res }, (_, i) => unpack(i / segments));
     const n = this.res * this.res;
     this.heights = new Float32Array(n);
     this.life = new Float32Array(n);
@@ -68,16 +83,12 @@ export class Field {
     shared.uFieldRes.value = this.res;
     for (let j = 0; j < this.res; j++) {
       for (let i = 0; i < this.res; i++) {
-        const x = -FIELD_HALF + i * this.step;
-        const z = -FIELD_HALF + j * this.step;
+        const x = this.lines[i];
+        const z = this.lines[j];
         this.near.push(nearestOnStream(x, z));
         this.path[j * this.res + i] = Math.abs(x) < 26 && Math.abs(z) < 30 ? pathDistance(x, z) : 99;
       }
     }
-  }
-
-  get step(): number {
-    return (FIELD_HALF * 2) / (this.res - 1);
   }
 
   /**
@@ -86,14 +97,14 @@ export class Field {
    */
   bake(p: number, trees: readonly Planted[], prevP: number, prevTrees: readonly Planted[], occluders: readonly Occluder[]) {
     const res = this.res;
-    const step = this.step;
+    const lines = this.lines;
     const buckets = bucketize(trees);
     const prevBuckets = prevTrees === trees ? buckets : bucketize(prevTrees);
     const toH = THREE.DataUtils.toHalfFloat;
     for (let j = 0; j < res; j++) {
-      const z = -FIELD_HALF + j * step;
+      const z = lines[j];
       for (let i = 0; i < res; i++) {
-        const x = -FIELD_HALF + i * step;
+        const x = lines[i];
         const k = j * res + i;
         const g = sampleGround(x, z, p, this.near[k]);
         let life = lifeAt(x, z, p, nearby(buckets, x, z));
@@ -124,7 +135,7 @@ export class Field {
     for (let j = 1; j < res - 1; j++) {
       for (let i = 1; i < res - 1; i++) {
         const k = j * res + i;
-        const slope = Math.hypot(this.heights[k + 1] - this.heights[k - 1], this.heights[k + res] - this.heights[k - res]) / (2 * step);
+        const slope = Math.hypot((this.heights[k + 1] - this.heights[k - 1]) / (lines[i + 1] - lines[i - 1]), (this.heights[k + res] - this.heights[k - res]) / (lines[j + 1] - lines[j - 1]));
         if (slope < 1) continue;
         this.plantable[k] *= 1 - smoothstep(1, 1.5, slope);
         this.half16[k * 4 + 3] = toH(this.plantable[k]);
@@ -137,13 +148,11 @@ export class Field {
 
   /** Soft contact shade around something's foot. */
   private stamp(o: Occluder) {
-    const s = this.step;
-    const reach = Math.ceil(o.r / s);
-    const ci = Math.round((o.x + FIELD_HALF) / s);
-    const cj = Math.round((o.z + FIELD_HALF) / s);
-    for (let j = Math.max(0, cj - reach); j <= Math.min(this.res - 1, cj + reach); j++) {
-      for (let i = Math.max(0, ci - reach); i <= Math.min(this.res - 1, ci + reach); i++) {
-        const d = Math.hypot(-FIELD_HALF + i * s - o.x, -FIELD_HALF + j * s - o.z);
+    const [i0, i1] = this.span(o.x, o.r);
+    const [j0, j1] = this.span(o.z, o.r);
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const d = Math.hypot(this.lines[i] - o.x, this.lines[j] - o.z);
         const k = (j * this.res + i) * 4 + 2;
         const v = o.strength * smoothstep(o.r, o.r * 0.1, d);
         this.bytes[k] = Math.round(255 * (1 - (1 - this.bytes[k] / 255) * (1 - v)));
@@ -151,10 +160,20 @@ export class Field {
     }
   }
 
+  /** Grid position of a world coordinate, in cells. */
+  private cell(w: number): number {
+    return Math.min(this.res - 1.001, Math.max(0, pack(w) * (this.res - 1)));
+  }
+
+  /** First and last grid line within `r` of a world coordinate. */
+  private span(w: number, r: number): [number, number] {
+    return [Math.floor(this.cell(w - r)), Math.ceil(this.cell(w + r))];
+  }
+
   /** Bilinear lookup of a baked channel. */
   private lookup(arr: Float32Array, x: number, z: number): number {
-    const fx = Math.min(this.res - 1.001, Math.max(0, (x + FIELD_HALF) / this.step));
-    const fz = Math.min(this.res - 1.001, Math.max(0, (z + FIELD_HALF) / this.step));
+    const fx = this.cell(x);
+    const fz = this.cell(z);
     const i = Math.floor(fx);
     const j = Math.floor(fz);
     const tx = fx - i;
@@ -193,8 +212,8 @@ export class Field {
   /** True if (x, z) is under the pool or the stream. */
   isWater(x: number, z: number): boolean {
     if (!this.inside(x, z)) return false;
-    const i = Math.round((x + FIELD_HALF) / this.step);
-    const j = Math.round((z + FIELD_HALF) / this.step);
+    const i = Math.round(this.cell(x));
+    const j = Math.round(this.cell(z));
     return this.water[j * this.res + i] === 1;
   }
 }

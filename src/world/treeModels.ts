@@ -187,7 +187,7 @@ function vines(m: Model, plan: Plan, seed: number) {
     const len = 1.8 + rnd() * 3.2;
     const n = 7;
     const pts = Array.from({ length: n }, (_, j) => top.clone().add(V(0.12 * wobble(V(j, i, 0), 0.9, seed), -len * (j / (n - 1)), 0.12 * wobble(V(0, j, i), 0.8, seed))));
-    m.tube(pts, pts.map(() => 0.035), 4, () => grad(0.25), { kind: KIND.tall, swayAt: (t) => 0.3 * t });
+    m.tube(pts, pts.map(() => 0.035), 4, () => grad(0.25), { kind: KIND.palm, swayAt: (t) => 0.3 * t });
     for (let j = 1; j < n; j++) {
       for (const s of [-1, 1]) {
         const aa = rnd() * 6.28;
@@ -196,7 +196,7 @@ function vines(m: Model, plan: Plan, seed: number) {
         const c = pts[j];
         const sz = 0.2 + rnd() * 0.1;
         const nn = V(o.x * 0.4, 0.9, o.z * 0.4).normalize();
-        const d = { kind: KIND.tall, sway: 0.3 * (j / (n - 1)), rand: rnd() };
+        const d = { kind: KIND.palm, sway: 0.3 * (j / (n - 1)), rand: rnd() };
         const t = 0.45 + 0.4 * (j / n) + s * 0.05;
         const A = m.vert(c.clone(), nn, grad(t - 0.15), d);
         const B = m.vert(c.clone().addScaledVector(o, sz * 0.6).addScaledVector(w, sz * 0.42), nn, grad(t), d);

@@ -39,7 +39,8 @@ interface Batch {
 /** Blossom for the early broadleafs, then a mix. */
 function tintOf(t: TreePlacement, i: number, goal: number): [number, number, number, number] {
   const early = (i + 1) / goal < 0.4;
-  const blossom = t.kind === 'broadleaf' && (early ? t.hue < 0.72 : t.hue < 0.16) ? 1 : 0;
+  const share = t.kind === 'broadleaf' ? (early ? 0.72 : 0.16) : t.kind === 'tall' ? 0.14 : 0;
+  const blossom = t.hue < share ? 1 : 0;
   return [(t.hue * 7.13) % 1, (t.hue * 3.77) % 1, blossom, 0];
 }
 
@@ -161,7 +162,7 @@ export class Trees implements System {
       const tallShare = smoothstep(0.62, 0.9, p) * 0.62;
       const kind: TreeKind = r1 < tallShare ? 'tall' : r1 > 0.93 ? 'palm' : 'broadleaf';
       const s = (kind === 'tall' ? 0.9 : 0.78) + r2 * 0.4;
-      out.push({ x, y: ctx.field.heightAt(x, z), z, scale: s, rot: r3 * 6.28, tint: [r4, r2, kind === 'broadleaf' && r4 > 0.44 && r4 < 0.58 ? 1 : 0, 0], key: `${kind}${Math.floor(r3 * 7) % TREE_VARIANTS}`, far: false, fresh: false });
+      out.push({ x, y: ctx.field.heightAt(x, z), z, scale: s, rot: r3 * 6.28, tint: [r4, r2, kind !== 'palm' && r4 > 0.44 && r4 < 0.58 ? 1 : 0, 0], key: `${kind}${Math.floor(r3 * 7) % TREE_VARIANTS}`, far: false, fresh: false });
       made++;
     }
     // Forested hills beyond the map, in groves.
@@ -302,7 +303,7 @@ export class Trees implements System {
     for (const b of this.batches.values()) for (const i of [b.body, b.shell, b.far]) i.clear();
     const near = this.tier.treeNear;
     // The light palm is plain, and there are few of them: keep the full one longer.
-    const palms = Math.max(28, near);
+    const palms = Math.max(34, near);
     for (const t of this.trees) {
       const b = this.batches.get(t.key)!;
       const d = Math.hypot(t.x - c.x, t.z - c.z);

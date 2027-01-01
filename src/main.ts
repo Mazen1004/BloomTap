@@ -113,7 +113,7 @@ function toast(message: string) {
   toastEl.textContent = message;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2600);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 4000);
 }
 
 function notify(message: string) {
@@ -158,7 +158,8 @@ function finish(status: Session['status']) {
     const goal = state.settings.monthlyGoal;
     const count = treesThisMonth(state.sessions, Date.now()).length;
     const msg = `Tree planted. ${count} / ${goal} this month.`;
-    toast(msg);
+    // On coming back to a finished session, wait until there is a world to see it in.
+    void world.ready.then(() => toast(msg));
     notify(msg);
   } else {
     toast('That tree withered. The next one is a tap away.');
