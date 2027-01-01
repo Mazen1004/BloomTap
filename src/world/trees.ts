@@ -242,8 +242,8 @@ export class Trees implements System {
     };
   }
 
-  /** Trunk, then crown puffs, in the world. */
-  private blobs(t: Pick<Tree, 'x' | 'y' | 'z' | 'rot' | 'scale' | 'key'>): Blocker['blobs'] {
+  /** Trunk, then crown puffs, in the world. `wide`: how far the crown reaches out past its puffs. */
+  private blobs(t: Pick<Tree, 'x' | 'y' | 'z' | 'rot' | 'scale' | 'key'>, wide = 1.06): Blocker['blobs'] {
     const m = this.batches.get(t.key)!.model;
     const s = t.scale;
     const top = m.puffs[0].c;
@@ -251,7 +251,7 @@ export class Trees implements System {
     return [
       { c: spin(top.x * 0.3, top.z * 0.3).setY(t.y + top.y * 0.45 * s), r: V(m.trunk * s, top.y * 0.55 * s, m.trunk * s) },
       ...m.puffs.map((q) => {
-        const w = Math.max(q.r.x, q.r.z) * s * 1.06;
+        const w = Math.max(q.r.x, q.r.z) * s * wide;
         return { c: spin(q.c.x, q.c.z).setY(t.y + q.c.y * s), r: V(w, q.r.y * s * 1.08, w) };
       }),
     ];
@@ -261,7 +261,7 @@ export class Trees implements System {
   blockers(): Blocker[] {
     const out: Blocker[] = this.trees
       .filter((t) => Math.abs(t.x) < 86 && Math.abs(t.z) < 86)
-      .map((t) => ({ blobs: this.blobs(t), cost: t.far ? 0.15 : 0.3, duck: t }));
+      .map((t) => ({ blobs: this.blobs(t, t.key.startsWith('palm') ? 1.3 : 1.06), cost: t.far ? 0.15 : 0.3, duck: t }));
     const s = this.old.scale.x;
     const o = this.old.position;
     const p = this.ctx?.p ?? 0;

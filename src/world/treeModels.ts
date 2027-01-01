@@ -109,7 +109,7 @@ function palm(v: number): TreeModel {
     return { body, shell };
   };
   const near = make(false);
-  return { body: near.body.build(), shell: near.shell.build(), far: make(true).body.build(), trunk: 0.5, height: h + 1, spread: 3.2, puffs: [puff(lean.x, h + 0.1, lean.z, 3.15, 0.8)] };
+  return { body: near.body.build(), shell: near.shell.build(), far: make(true).body.build(), trunk: 0.5, height: h + 1, spread: 3.2, puffs: [puff(lean.x, h + 0.1, lean.z, 2.7, 0.95)] };
 }
 
 // ---------------------------------------------------------------------------
