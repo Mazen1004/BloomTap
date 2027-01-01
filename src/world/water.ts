@@ -52,16 +52,16 @@ void main() {
   vec3 c = mix(cWaterShallow, cWaterDeep, shape * mix(1.0, 0.7, uStream));
   // Drifting light patterns.
   float w = bt_noise(q * 0.9 + t * 0.15);
-  float ce = cells(q * vec2(0.85, 1.15) + w * 0.6, t * 0.7);
+  float ce = cells(q * vec2(0.85, 1.15) + w * 1.5, t * 0.7);
   float line = 1.0 - smoothstep(0.02, 0.12, ce);
   float dist = length(vW2 - cameraPosition);
-  c = mix(c, mix(cWaterShallow, cFoam, 0.45), line * 0.38 * (1.0 - smoothstep(14.0, 40.0, dist) * 0.7));
+  c = mix(c, mix(cWaterShallow, cFoam, 0.45), line * smoothstep(0.3, 0.7, bt_noise(q * 0.5 + 3.0)) * 0.34 * (1.0 - smoothstep(14.0, 40.0, dist) * 0.7));
   // The sky, more at a glance.
   vec3 V = normalize(cameraPosition - vW2);
   vec3 N = normalize(vec3((bt_noise(q * 1.6 + t * 0.5) - 0.5) * 0.14, 1.0, (bt_noise(q * 1.6 - t * 0.45 + 7.0) - 0.5) * 0.14));
   float fr = pow(1.0 - max(dot(N, V), 0.0), 3.0);
   vec3 R = reflect(-V, N);
-  c = mix(c, btSky(vec3(R.x, abs(R.y), R.z)), fr * 0.42);
+  c = mix(c, btSky(vec3(R.x, abs(R.y), R.z)), fr * 0.26);
   // Glints.
   vec2 g = q * 2.6;
   float tw = bt_hash(floor(g));

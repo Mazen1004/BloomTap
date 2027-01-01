@@ -97,7 +97,7 @@ export function cliffDistance(x: number, z: number): number {
 export function keepClear(x: number, z: number, margin = 0): boolean {
   if (cliffDistance(x, z) < 1.06 + margin * 0.1) return true;
   if (pathDistance(x, z) < 1.7 + margin) return true;
-  if (Math.hypot(x - START.x, z - START.z) < 5.5 + margin) return true;
+  if (Math.hypot(x - START.x, z - START.z) < 9 + margin) return true;
   if (Math.hypot(x - WELL.x, z - WELL.z) < 3 + margin) return true;
   if (Math.hypot(x - CAMP.x, z - CAMP.z) < 3.2 + margin) return true;
   if (Math.hypot(x - FIRE.x, z - FIRE.z) < 2 + margin) return true;
@@ -114,30 +114,32 @@ export interface Anchor extends P2 {
 export const ANCHORS: readonly Anchor[] = [
   { kind: 'palm', x: -9.6, z: -6.2 },
   { kind: 'palm', x: 12.9, z: 2.4 },
-  { kind: 'broadleaf', x: -12.6, z: -10.2 },
+  { kind: 'broadleaf', x: -11.6, z: -9.6 },
   { kind: 'palm', x: -13.6, z: -1.8 },
   { kind: 'palm', x: 8.2, z: 9.2 },
   { kind: 'broadleaf', x: 17.6, z: -9.6 },
-  { kind: 'palm', x: -11.4, z: 6.2 },
+  { kind: 'palm', x: -14.6, z: 5.6 },
   { kind: 'palm', x: -12.4, z: -16.6 },
   { kind: 'palm', x: 17.8, z: -15.6 },
   { kind: 'broadleaf', x: -18.4, z: -6.6 },
   { kind: 'palm', x: 19.6, z: -2.2 },
   { kind: 'palm', x: -18.2, z: 2.6 },
   { kind: 'broadleaf', x: 7.6, z: -23.8 },
-  { kind: 'palm', x: -7.2, z: -24.6 },
+  { kind: 'palm', x: -5.2, z: -26.2 },
   { kind: 'broadleaf', x: -20.6, z: -15.4 },
   { kind: 'broadleaf', x: 23.4, z: -13.2 },
   { kind: 'broadleaf', x: -15.2, z: 9.8 },
   { kind: 'broadleaf', x: 17.2, z: 7.6 },
   { kind: 'broadleaf', x: 1.2, z: -27.4 },
-  { kind: 'tall', x: -17.4, z: -20.8 },
-  { kind: 'tall', x: 20.4, z: -20.4 },
-  { kind: 'tall', x: -13.6, z: 14.2 },
-  { kind: 'tall', x: 12.8, z: 13.6 },
-  { kind: 'tall', x: -2.6, z: -31.4 },
+  { kind: 'tall', x: -10.4, z: 5.0 },
+  { kind: 'tall', x: -11.4, z: -24.6 },
+  { kind: 'tall', x: 11.4, z: -27.2 },
+  { kind: 'tall', x: -19.4, z: -20.8 },
+  { kind: 'tall', x: 21.4, z: -19.4 },
+  { kind: 'tall', x: -1.6, z: -33.4 },
+  { kind: 'tall', x: 14.2, z: 11.6 },
   { kind: 'tall', x: 25.8, z: -7.2 },
   { kind: 'tall', x: -24.6, z: -8.8 },
-  { kind: 'tall', x: 11.6, z: -31.6 },
+  { kind: 'tall', x: 20.6, z: -32.6 },
   { kind: 'tall', x: -23.4, z: 4.4 },
 ];

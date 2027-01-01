@@ -29,7 +29,7 @@ function mesa(seed: number, tiers: number, topR: number): THREE.BufferGeometry {
     Array.from({ length: seg }, (_, k) => {
       const a = (k / seg) * Math.PI * 2;
       const u = V(Math.cos(a), 0, Math.sin(a));
-      const rr = r * (1 + 0.16 * wobble(u, 2.1, seed) + 0.05 * wobble(u, 5.5, seed + 3) + 0.015 * Math.sin(i * 2.3 + a * 9));
+      const rr = r * (1 + 0.17 * wobble(u, 1.9, seed) + 0.03 * wobble(u, 4.5, seed + 3));
       return V(u.x * rr, h, u.z * rr);
     }),
   );

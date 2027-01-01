@@ -9,7 +9,7 @@ import { fxMaterial, shared } from './toon';
 import type { FrameContext, System } from './World';
 
 /** Compass directions, degrees clockwise from north (the way the start view looks). */
-const LIGHT_AZIMUTH = 84;
+const LIGHT_AZIMUTH = 112;
 const DISC_AZIMUTH = 33;
 
 function direction(azimuth: number, elevation: number, out: THREE.Vector3): THREE.Vector3 {
@@ -25,9 +25,9 @@ void main() {
   vec3 c = btSky(vec3(d.x, max(d.y, 0.0), d.z));
   // The sun: a soft-edged disc in two rings of glow.
   float a = acos(clamp(dot(d, uSunDisc), -1.0, 1.0));
-  c = mix(c, cGlow, (1.0 - smoothstep(0.06, 0.15, a)) * 0.4);
-  c = mix(c, cGlow, (1.0 - smoothstep(0.085, 0.092, a)) * 0.35);
-  c = mix(c, cSunDisc, 1.0 - smoothstep(0.052, 0.057, a));
+  c = mix(c, cGlow, (1.0 - smoothstep(0.05, 0.13, a)) * 0.35);
+  c = mix(c, cGlow, (1.0 - smoothstep(0.068, 0.073, a)) * 0.4);
+  c = mix(c, cSunDisc, 1.0 - smoothstep(0.043, 0.047, a));
   // Long, thin painted streaks high up.
   vec2 q = d.xz / max(d.y + 0.12, 0.05);
   float s = bt_noise(vec2(q.x * 0.9 + q.y * 0.35 + uTime * 0.004, q.y * 3.2)) * 0.6 + bt_noise(vec2(q.x * 2.1, q.y * 6.5) + 9.0) * 0.4;

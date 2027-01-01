@@ -228,7 +228,7 @@ export class World {
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       // Only the sun, foam, lanterns and sparkles glow.
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 0.9);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.1, 0.5, 0.94);
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
     } else if (!s.bloom && this.composer) {

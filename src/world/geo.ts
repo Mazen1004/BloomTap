@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../logic';
 
-export const KIND = { own: 0, leaf: 1, leaf2: 2, palm: 3, tall: 4, bloom: 5, trunk: 6, rock: 7, glow: 8, petal: 9 } as const;
+export const KIND = { own: 0, leaf: 1, leaf2: 2, palm: 3, tall: 4, bloom: 5, trunk: 6, rock: 7, glow: 8, petal: 9, stalk: 10 } as const;
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -74,7 +74,7 @@ export class Model {
   /** A box with soft, rounded edges. */
   box(size: [number, number, number], at: THREE.Vector3, rot: [number, number, number], c: Paint, d: Dat = {}, round = 0.25): this {
     const r = Math.min(...size) * round;
-    const g = new RoundedBoxGeometry(size[0], size[1], size[2], 2, r);
+    const g = new RoundedBoxGeometry(size[0], size[1], size[2], 1, r);
     return this.add(g, place(at, rot), c, d);
   }
 

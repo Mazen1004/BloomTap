@@ -44,7 +44,7 @@ export function greenRadius(p: number): number {
 
 /** Radius of the pool at the centre, in metres. 0 = dry well. */
 export function waterRadius(p: number): number {
-  return p <= 0 ? 0 : 2.4 + p * 4.6;
+  return p <= 0 ? 0 : 3.4 + p * 3.8;
 }
 
 /** Small deterministic PRNG so every tree keeps its spot between visits. */

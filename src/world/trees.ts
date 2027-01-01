@@ -159,7 +159,7 @@ export class Trees implements System {
       spots.push({ x, z });
       const tallShare = smoothstep(0.62, 0.9, p) * 0.62;
       const kind: TreeKind = r1 < tallShare ? 'tall' : r1 > 0.93 ? 'palm' : 'broadleaf';
-      const s = (kind === 'tall' ? 0.8 : 0.72) + r2 * 0.4;
+      const s = (kind === 'tall' ? 0.9 : 0.78) + r2 * 0.4;
       out.push({ x, y: ctx.field.heightAt(x, z), z, scale: s, rot: r3 * 6.28, tint: [r4, r2, kind === 'broadleaf' && r4 > 0.46 && r4 < 0.54 ? 1 : 0, 0], key: `${kind}${Math.floor(r3 * 7) % TREE_VARIANTS}`, far: false, fresh: false });
       made++;
     }

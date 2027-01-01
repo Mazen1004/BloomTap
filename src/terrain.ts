@@ -66,7 +66,7 @@ export function baseHeight(x: number, z: number, p: number): number {
   h *= smoothstep(10, 34, r);
   // The rise the player starts on.
   const ds = (x - START.x) ** 2 + (z - START.z - 1.5) ** 2;
-  h += 1.25 * Math.exp(-ds / 38);
+  h += 1.75 * Math.exp(-ds / 40);
   // Far away the land settles into long swells toward the horizon.
   if (r > 90) {
     const far = smoothstep(90, 260, r);

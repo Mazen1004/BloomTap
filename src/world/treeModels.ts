@@ -160,7 +160,7 @@ function fromPlan(plan: Plan, seed: number): TreeModel {
         aoAt: (t) => (main ? 0.55 + 0.45 * Math.min(1, t * 5) : 0.9 - 0.3 * t),
       }, far ? undefined : lobes);
     }
-    crown(body, far ? null : shell, plan.puffs, { kind: plan.kind, seed, detail: far ? 1 : 3, leaves: plan.leaves, leafSize: plan.leafSize, sway: 0.1 });
+    crown(body, far ? null : shell, plan.puffs, { kind: plan.kind, seed, detail: far ? 2 : 3, leaves: plan.leaves, leafSize: plan.leafSize, sway: 0.1 });
     if (!far && plan.vines) vines(body, plan, seed);
     return { body, shell };
   };

@@ -142,7 +142,7 @@ vec3 btSky(vec3 d) {
   vec3 c = mix(cSkyLow, cSkyMid, smoothstep(0.0, 0.2, y));
   c = mix(c, cSkyTop, smoothstep(0.1, 0.62, y));
   float s = max(dot(d, uSunDisc), 0.0);
-  c = mix(c, cGlow, pow(s, 7.0) * 0.45 + pow(s, 60.0) * 0.45);
+  c = mix(c, cGlow, pow(s, 9.0) * 0.38 + pow(s, 70.0) * 0.35);
   return c;
 }
 vec3 btHaze(vec3 c, vec3 W) {
@@ -200,7 +200,7 @@ export interface ToonOptions {
  * (ao, sway, kind, random); instances may carry `aTint`.
  * kind: 0 own colour; 1 leaf, 2 second leaf, 3 palm, 4 tall, 5 blossom,
  * 6 trunk, 7 rock (aCol.r = position along that palette gradient), 8 glows,
- * 9 petal (the instance's own colour).
+ * 9 petal (the instance's own colour), 10 stalk (stems, reeds, tall grass).
  */
 export function toonMaterial(o: ToonOptions = {}): THREE.ShaderMaterial {
   const receive = (o.receive ?? 1).toFixed(3);
@@ -261,9 +261,11 @@ void main() {
     else if (kind < 6.5) col = mix(cTrunkShade, cTrunkLight, t);
     else col = mix(cRockA, cRockB, t);
   }
+  // Stems, reeds and tall grass belong to the meadow, not to the trees.
+  if (kind > 9.5) col = mix(cGrassB * 0.72, cGrassTip, clamp(aCol.r, 0.0, 1.0) * 0.85);
   #ifdef USE_INSTANCING
   // Petals take the instance's own colour.
-  if (kind > 8.5) col = tint.rgb * mix(vec3(0.72, 0.66, 0.78), vec3(1.0), aCol.r);
+  if (kind > 8.5 && kind < 9.5) col = tint.rgb * mix(vec3(0.72, 0.66, 0.78), vec3(1.0), aCol.r);
   #endif
   float kindOut = kind;
   W = btSway(W, root, dat.y, dat.w + tint.x);
@@ -316,7 +318,7 @@ void main() {
   // Moss and grass creep over the tops of rocks as the land wakes up.
   if (vDat.z > 6.5 && vDat.z < 7.5) {
     float k = smoothstep(0.5, 0.78, N.y + (bt_noise(vW.xz * 1.3 + vW.y) - 0.5) * 0.35);
-    float life = inField(vW.xz) ? sampleField(vW.xz).y : farLife(vW.xz);
+    float life = inField(vW.xz) ? sampleField(vW.xz).y : smoothstep(0.1, 0.45, uProgress);
     albedo = mix(albedo, mix(cMoss, grassBase(vW.xz), 0.4), k * smoothstep(0.05, 0.5, max(life, uGreenR > 0.0 ? smoothstep(uGreenR + 4.0, uGreenR - 8.0, length(vW.xz)) * 0.9 : 0.0)));
   }
   ${o.fragment ?? ''}

@@ -39,11 +39,11 @@ export function cactus(v: number): THREE.BufferGeometry {
   const col = (pts: THREE.Vector3[], r: number, h: number) => {
     const n = pts.length;
     const radii = pts.map((_, i) => r * (i === n - 1 ? 0.42 : i === n - 2 ? 0.86 : 1));
-    m.tube(pts, radii, 20, (t, a) => cactusGreen(pts[Math.round(t * (n - 1))], V(0, 0, 0), h, Math.cos(a * 7) * 0.5 + 0.4), { aoAt: (t) => 0.6 + 0.4 * Math.min(1, t * 4) }, (_, a) => 1 + 0.085 * Math.cos(a * 7));
+    m.tube(pts, radii, 14, (t, a) => cactusGreen(pts[Math.round(t * (n - 1))], V(0, 0, 0), h, Math.cos(a * 7) * 0.5 + 0.4), { aoAt: (t) => 0.6 + 0.4 * Math.min(1, t * 4) }, (_, a) => 1 + 0.085 * Math.cos(a * 7));
     m.cap(pts[n - 1], V(0, 1, 0), r * 0.43, 10, hex('#9fdc7f'));
   };
   const bloom = (at: THREE.Vector3, s: number) => {
-    for (let i = 0; i < 6; i++) m.add(ico(1), place(at.clone().add(V(Math.cos(i * 1.047) * s * 0.5, s * 0.1, Math.sin(i * 1.047) * s * 0.5)), [0, -i * 1.047, 0.5], V(s * 0.5, s * 0.16, s * 0.32)), hex('#ff7fa8').lerp(hex('#ffc2d4'), 0.3 + 0.1 * (i % 2)));
+    for (let i = 0; i < 5; i++) m.add(ico(0), place(at.clone().add(V(Math.cos(i * 1.257) * s * 0.5, s * 0.1, Math.sin(i * 1.257) * s * 0.5)), [0, -i * 1.257, 0.5], V(s * 0.5, s * 0.16, s * 0.32)), hex('#ff7fa8').lerp(hex('#ffc2d4'), 0.3 + 0.1 * (i % 2)));
     m.add(ico(1), place(at.clone().add(V(0, s * 0.16, 0)), [0, 0, 0], s * 0.24), hex('#ffe27a'));
   };
   if (v === 0) {
@@ -55,7 +55,7 @@ export function cactus(v: number): THREE.BufferGeometry {
   } else {
     // Prickly pear: stacked paddles.
     const pad = (x: number, y: number, z: number, r: number, rz: number, ry: number) =>
-      m.add(ico(3), place(V(x, y, z), [0, ry, rz], V(r * 0.82, r, r * 0.3)), (p, n) => cactusGreen(p, n, 1.9, 0.25 + 0.2 * Math.sin(p.x * 21) * Math.sin(p.y * 21)), { ao: (p) => THREE.MathUtils.clamp(0.55 + p.y, 0, 1) });
+      m.add(ico(2), place(V(x, y, z), [0, ry, rz], V(r * 0.82, r, r * 0.3)), (p, n) => cactusGreen(p, n, 1.9, 0.25 + 0.2 * Math.sin(p.x * 21) * Math.sin(p.y * 21)), { ao: (p) => THREE.MathUtils.clamp(0.55 + p.y, 0, 1) });
     pad(0, 0.38, 0, 0.5, 0.05, 0.2);
     pad(-0.36, 1.0, 0.05, 0.42, 0.5, 0.1);
     pad(0.34, 1.05, -0.05, 0.44, -0.45, 0.35);
@@ -110,16 +110,16 @@ export function rocks(v: number): THREE.BufferGeometry {
     rock(m, V(0.24, 0.0, 0.12), V(0.1, 0.07, 0.09), 2, 1);
     rock(m, V(-0.14, 0.0, 0.22), V(0.07, 0.05, 0.08), 3, 1);
   } else if (v === 1) {
-    rock(m, V(0, 0.2, 0), V(0.78, 0.55, 0.64), 4, 3);
-    rock(m, V(0.72, 0.08, 0.32), V(0.36, 0.26, 0.34), 5, 2);
-    rock(m, V(-0.55, 0.04, 0.5), V(0.24, 0.17, 0.24), 6, 2);
+    rock(m, V(0, 0.2, 0), V(0.78, 0.55, 0.64), 4, 2);
+    rock(m, V(0.72, 0.08, 0.32), V(0.36, 0.26, 0.34), 5, 1);
+    rock(m, V(-0.55, 0.04, 0.5), V(0.24, 0.17, 0.24), 6, 1);
   } else {
     // An outcrop: tall leaning slabs with smaller ones at the foot.
-    rock(m, V(0, 1.1, 0), V(1.55, 2.0, 1.3), 7, 4, { flat: 0.78 });
-    rock(m, V(1.6, 0.55, 0.5), V(1.15, 1.25, 1.0), 8, 3);
-    rock(m, V(-1.45, 0.4, 0.6), V(0.95, 0.9, 0.85), 9, 3);
-    rock(m, V(0.5, 0.1, 1.55), V(0.62, 0.42, 0.55), 10, 2);
-    rock(m, V(-0.6, 0.05, 1.5), V(0.36, 0.26, 0.34), 11, 2);
+    rock(m, V(0, 1.1, 0), V(1.55, 2.0, 1.3), 7, 3, { flat: 0.78 });
+    rock(m, V(1.6, 0.55, 0.5), V(1.15, 1.25, 1.0), 8, 2);
+    rock(m, V(-1.45, 0.4, 0.6), V(0.95, 0.9, 0.85), 9, 2);
+    rock(m, V(0.5, 0.1, 1.55), V(0.62, 0.42, 0.55), 10, 1);
+    rock(m, V(-0.6, 0.05, 1.5), V(0.36, 0.26, 0.34), 11, 1);
   }
   return m.build();
 }
@@ -128,7 +128,7 @@ export function bush(v: number): THREE.BufferGeometry {
   const m = new Model();
   const q = (x: number, y: number, z: number, r: number, k = 0.85): Puff => ({ c: V(x, y, z), r: V(r, r * k, r) });
   const puffs = v === 0 ? [q(0, 0.42, 0, 0.62), q(0.55, 0.3, 0.16, 0.44), q(-0.5, 0.32, -0.1, 0.46), q(0.08, 0.34, 0.52, 0.42)] : [q(0, 0.5, 0, 0.52, 1.05), q(0.42, 0.32, -0.2, 0.42), q(-0.36, 0.3, 0.24, 0.4)];
-  crown(m, m, puffs, { kind: KIND.leaf, seed: 31 + v, detail: 2, leaves: 13, leafSize: 0.25, sway: 0.05, accent: { kind: KIND.petal, share: v === 1 ? 0.3 : 0.0 } });
+  crown(m, m, puffs, { kind: KIND.leaf, seed: 31 + v, detail: 1, leaves: 11, leafSize: 0.27, sway: 0.05, accent: { kind: KIND.petal, share: v === 1 ? 0.3 : 0.0 } });
   return m.build();
 }
 
@@ -137,7 +137,7 @@ export function flower(v: number): THREE.BufferGeometry {
   const m = new Model();
   const stem = (x: number, z: number, h: number, lx: number, lz: number) => {
     const top = V(x + lx, h, z + lz);
-    m.tube([V(x, -0.03, z), V(x + lx * 0.3, h * 0.5, z + lz * 0.3), top], [0.014, 0.012, 0.011], 4, (t) => grad(0.2 + 0.4 * t), { kind: KIND.leaf2, swayAt: (t) => 0.13 * t * t });
+    m.tube([V(x, -0.03, z), V(x + lx * 0.3, h * 0.5, z + lz * 0.3), top], [0.014, 0.012, 0.011], 3, (t) => grad(0.2 + 0.4 * t), { kind: KIND.stalk, swayAt: (t) => 0.13 * t * t });
     return top;
   };
   const petal = (at: THREE.Vector3, az: number, tilt: number, len: number, w: number, tone: number) => {
@@ -160,13 +160,13 @@ export function flower(v: number): THREE.BufferGeometry {
     for (const [x, z, h, lx, lz, s] of [[0, 0, 0.36, 0.05, 0.04, 1], [0.14, 0.07, 0.25, 0.07, 0.03, 0.8], [-0.08, 0.14, 0.2, -0.05, 0.05, 0.72]] as const) {
       const top = stem(x, z, h, lx, lz);
       for (let i = 0; i < 6; i++) petal(top, i * 1.047 + x * 9, 0.22, 0.105 * s, 0.1 * s, 0.85);
-      m.add(ico(1), place(top.clone().add(V(0, 0.012, 0)), [0, 0, 0], V(0.038 * s, 0.026 * s, 0.038 * s)), hex('#ffc93c'), { sway: 0.13 });
+      m.add(ico(0), place(top.clone().add(V(0, 0.012, 0)), [0, 0, 0], V(0.044 * s, 0.03 * s, 0.044 * s)), hex('#ffc93c'), { sway: 0.13 });
     }
   } else if (v === 1) {
     for (const [x, z, h, lx, lz] of [[0, 0, 0.36, 0.02, 0.02], [0.13, -0.06, 0.28, 0.04, -0.02], [-0.1, 0.08, 0.26, -0.03, 0.02]] as const) {
       const top = stem(x, z, h, lx, lz);
       for (let i = 0; i < 5; i++) petal(top, i * 1.2566, 1.02, 0.13, 0.105, 0.72 + (i % 2) * 0.16);
-      blade(m, V(x, 0, z), x * 20 + 1, 0.2, 0.06, 1.5, 0.7, { kind: KIND.leaf2, rows: 3, sway: 0.08 });
+      blade(m, V(x, 0, z), x * 20 + 1, 0.2, 0.06, 1.5, 0.7, { kind: KIND.stalk, rows: 2, sway: 0.08 });
     }
   } else {
     const top = stem(0, 0, 0.3, 0.02, 0);
@@ -174,7 +174,7 @@ export function flower(v: number): THREE.BufferGeometry {
       const r = 0.07 * (1 - k * 0.15);
       m.add(ico(1), place(top.clone().add(V(0.004 * k, -0.04 + k * 0.072, 0)), [0, k * 0.8, 0], V(r, 0.05, r)), (_, n) => grad(0.45 + 0.1 * k + 0.3 * n.y), { kind: KIND.petal, sway: 0.13 + k * 0.03 });
     }
-    for (let i = 0; i < 3; i++) blade(m, V(0, 0, 0), i * 2.1, 0.2, 0.07, 0.9, 0.5, { kind: KIND.leaf2, rows: 3, sway: 0.06 });
+    for (let i = 0; i < 3; i++) blade(m, V(0, 0, 0), i * 2.1, 0.2, 0.07, 0.9, 0.5, { kind: KIND.stalk, rows: 3, sway: 0.06 });
   }
   return m.build();
 }
@@ -182,7 +182,7 @@ export function flower(v: number): THREE.BufferGeometry {
 export function tallGrass(): THREE.BufferGeometry {
   const m = new Model();
   const rnd = mulberry32(17);
-  for (let i = 0; i < 15; i++) blade(m, V((rnd() - 0.5) * 0.22, 0, (rnd() - 0.5) * 0.22), i * 2.4, 0.42 + rnd() * 0.24, 0.07, 1.7 + rnd() * 1.1, 0.75 + rnd() * 0.3, { kind: KIND.leaf2, rows: 4, t0: 0.1, t1: 1, sway: 0.3, cup: 0.15 });
+  for (let i = 0; i < 15; i++) blade(m, V((rnd() - 0.5) * 0.22, 0, (rnd() - 0.5) * 0.22), i * 2.4, 0.42 + rnd() * 0.24, 0.07, 1.7 + rnd() * 1.1, 0.75 + rnd() * 0.3, { kind: KIND.stalk, rows: 4, t0: 0.1, t1: 1, sway: 0.3, cup: 0.15 });
   return m.build();
 }
 
@@ -247,13 +247,13 @@ export function mushrooms(big: boolean): THREE.BufferGeometry {
 export function reeds(): THREE.BufferGeometry {
   const m = new Model();
   const rnd = mulberry32(41);
-  for (let i = 0; i < 9; i++) blade(m, V((rnd() - 0.5) * 0.35, -0.2, (rnd() - 0.5) * 0.35), i * 2.4, 0.5 + rnd() * 0.25, 0.075, 2.4 + rnd() * 0.9, 0.8, { kind: KIND.leaf2, rows: 4, sway: 0.16, t0: 0.05, t1: 0.9, cup: 0.15 });
+  for (let i = 0; i < 9; i++) blade(m, V((rnd() - 0.5) * 0.35, -0.2, (rnd() - 0.5) * 0.35), i * 2.4, 0.5 + rnd() * 0.25, 0.075, 2.4 + rnd() * 0.9, 0.8, { kind: KIND.stalk, rows: 4, sway: 0.16, t0: 0.05, t1: 0.9, cup: 0.15 });
   for (let i = 0; i < 4; i++) {
     const x = (rnd() - 0.5) * 0.36;
     const z = (rnd() - 0.5) * 0.36;
     const h = 1.05 + rnd() * 0.5;
     const l = (rnd() - 0.5) * 0.2;
-    m.tube([V(x, -0.2, z), V(x + l * 0.4, h * 0.5, z), V(x + l, h, z)], [0.015, 0.014, 0.012], 4, (t) => grad(0.2 + 0.5 * t), { kind: KIND.leaf2, swayAt: (t) => 0.16 * t * t });
+    m.tube([V(x, -0.2, z), V(x + l * 0.4, h * 0.5, z), V(x + l, h, z)], [0.015, 0.014, 0.012], 4, (t) => grad(0.2 + 0.5 * t), { kind: KIND.stalk, swayAt: (t) => 0.16 * t * t });
     m.tube([V(x + l, h - 0.02, z), V(x + l * 1.03, h + 0.03, z), V(x + l * 1.08, h + 0.2, z), V(x + l * 1.1, h + 0.25, z)], [0.012, 0.045, 0.045, 0.012], 7, (t) => hex('#7a4630').lerp(hex('#b87a48'), t), { sway: 0.17 });
   }
   return m.build();

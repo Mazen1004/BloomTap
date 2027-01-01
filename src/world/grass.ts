@@ -171,7 +171,7 @@ export class Grass implements System {
   }
 
   setState(ctx: StateContext) {
-    this.height = grassHeight(ctx.p) * 0.56;
+    this.height = ctx.p <= 0 ? 0 : (0.1 + grassHeight(ctx.p) * 0.36);
     this.apply();
   }
 

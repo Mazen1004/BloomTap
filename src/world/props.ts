@@ -153,7 +153,7 @@ function sign(): Model {
     const g = new Model();
     g.box([0.98, 0.3, 0.09], V(dir * 0.12, 0, 0.06), [0, 0, 0], (p, n) => hex(c0).lerp(hex(c1), THREE.MathUtils.clamp(0.5 + n.y * 0.4 + p.y, 0, 1)), {}, 0.35);
     // Pointed end.
-    g.add(new THREE.CylinderGeometry(0.21, 0.21, 0.09, 3).rotateX(Math.PI / 2).rotateZ(dir > 0 ? -Math.PI / 2 : Math.PI / 2), place(V(dir * 0.68, 0, 0.06)), hex(c1));
+    g.add(new THREE.CylinderGeometry(0.235, 0.235, 0.088, 3).rotateX(Math.PI / 2).rotateZ(dir > 0 ? Math.PI / 2 : -Math.PI / 2), place(V(dir * 0.655, 0, 0.06)), hex(c1));
     // A carved leaf.
     g.add(ico(1), place(V(dir * 0.1, 0.0, 0.115), [0, 0, dir * 0.5], V(0.15, 0.07, 0.012)), hex('#fff3d4'));
     append(m, g, M);
@@ -195,12 +195,12 @@ function steppingStones(f: Field): Model {
 }
 
 const LANTERNS: [number, number, number][] = [
-  [-1.25, 12.4, 0.3],
-  [5.9, 8.9, 2.4],
-  [8.3, 3.1, -0.6],
-  [-5.2, 6.9, 0.6],
-  [5.3, -13.0, -0.4],
-  [-9.9, -1.1, 1.2],
+  [-5.3, 8.4, 0.3],
+  [5.7, 5.6, 0.4],
+  [11.3, 1.9, 2.6],
+  [5.6, -9.0, 2.9],
+  [1.3, -13.9, 0.2],
+  [-10.6, 0.6, 0.5],
 ];
 function lantern(): Model {
   const m = new Model();
@@ -393,7 +393,7 @@ const REWARDS: Reward[] = [
   { from: 0.05, at: [3, 9], build: steppingStones },
   {
     from: 0.16,
-    at: [-1.25, 12.4],
+    at: [-5.3, 8.4],
     build: (f) => {
       const m = new Model();
       const one = lantern();

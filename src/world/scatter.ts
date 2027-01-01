@@ -55,6 +55,8 @@ const petals = (shift: number) => (g: GridPoint): [number, number, number, numbe
 const drift = (x: number, z: number, f: number, o: number) => fbm2(x * f + o, z * f - o * 1.7);
 
 const desert = (s: Spot) => 1 - smoothstep(0.02, 0.3, s.life);
+/** The hollow where the spring will rise stays bare. */
+const awake = (s: Spot) => (Math.hypot(s.x, s.z) < 6.5 ? 0 : 1);
 const meadow = (s: Spot, from = 0.45) => smoothstep(from, from + 0.2, s.life) * s.open;
 /** Keeps tall plants out of the first metres of the start view. */
 const notInView = (x: number, z: number, w = 2.6) => (Math.abs(x) < w + (START.z - z) * 0.18 && z < START.z + 1 && z > 2 ? 0 : 1);
@@ -64,14 +66,14 @@ function species(): Species[] {
     { geometry: rocks(0), spacing: 2.6, seed: 11, range: 34, cast: false, max: 500, chance: (s) => 0.2 * (0.3 + 0.7 * desert(s)) * (s.field.isWater(s.x, s.z) ? 0 : 1), size: (g) => 0.7 + g.b * 1.1, tint: green },
     { geometry: rocks(1), spacing: 8, seed: 12, range: 70, cast: true, max: 160, solid: 0.75, always: true, chance: (s) => (cliffDistance(s.x, s.z) < 1.15 ? 0 : 0.3 * s.open * notInView(s.x, s.z, 3)), size: (g) => 0.6 + g.b * 0.9, tint: green },
     { geometry: rocks(2), spacing: 21, seed: 14, range: 120, cast: true, max: 60, solid: 1.9, always: true, chance: (s) => (cliffDistance(s.x, s.z) < 1.5 || Math.hypot(s.x, s.z) < 21 || nearestOnStream(s.x, s.z).distance < 5 ? 0 : 0.55), size: (g) => 0.8 + g.b * 0.9, tint: green },
-    { geometry: cactus(0), spacing: 9, seed: 21, range: 90, cast: true, max: 90, solid: 0.45, always: true, chance: (s) => 0.34 * desert(s) * s.open * notInView(s.x, s.z, 4) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.75 + g.b * 0.6, tint: green },
-    { geometry: cactus(1), spacing: 10, seed: 23, range: 80, cast: true, max: 80, solid: 0.5, always: true, chance: (s) => 0.32 * desert(s) * s.open * notInView(s.x, s.z, 3) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.6 + g.b * 0.5, tint: green },
-    { geometry: agave(), spacing: 5.5, seed: 25, range: 55, cast: true, max: 200, chance: (s) => 0.24 * desert(s) * s.open * notInView(s.x, s.z, 1), size: (g) => 0.7 + g.b * 0.7, tint: green },
-    { geometry: dryTuft(), spacing: 1.9, seed: 27, range: 42, cast: false, max: 600, chance: (s) => 0.9 * smoothstep(0.52, 0.72, drift(s.x, s.z, 0.11, 3)) * (1 - smoothstep(0.1, 0.36, s.life)) * s.open, size: (g) => 0.7 + g.b * 0.7, tint: green },
+    { geometry: cactus(0), spacing: 9, seed: 21, range: 90, cast: true, max: 90, solid: 0.45, always: true, chance: (s) => 0.34 * awake(s) * desert(s) * s.open * notInView(s.x, s.z, 4) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.75 + g.b * 0.6, tint: green },
+    { geometry: cactus(1), spacing: 10, seed: 23, range: 80, cast: true, max: 80, solid: 0.5, always: true, chance: (s) => 0.32 * awake(s) * desert(s) * s.open * notInView(s.x, s.z, 3) * (cliffDistance(s.x, s.z) < 1.2 ? 0 : 1), size: (g) => 0.6 + g.b * 0.5, tint: green },
+    { geometry: agave(), spacing: 5.5, seed: 25, range: 55, cast: true, max: 200, chance: (s) => 0.24 * awake(s) * desert(s) * s.open * notInView(s.x, s.z, 1), size: (g) => 0.7 + g.b * 0.7, tint: green },
+    { geometry: dryTuft(), spacing: 1.9, seed: 27, range: 42, cast: false, max: 600, chance: (s) => 0.9 * awake(s) * notInView(s.x, s.z, 1) * smoothstep(0.52, 0.72, drift(s.x, s.z, 0.11, 3)) * (1 - smoothstep(0.1, 0.36, s.life)) * s.open, size: (g) => 0.7 + g.b * 0.7, tint: green },
 
-    { geometry: flower(0), spacing: 0.72, seed: 31, range: 30, cast: false, max: 1500, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.5, 0.64, drift(s.x, s.z, 0.14, 5)), size: (g) => 0.9 + g.b * 0.55, tint: petals(0) },
-    { geometry: flower(1), spacing: 0.85, seed: 32, range: 28, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.56, 0.68, drift(s.x, s.z, 0.12, 11)), size: (g) => 0.9 + g.b * 0.5, tint: petals(1) },
-    { geometry: flower(2), spacing: 0.8, seed: 33, range: 30, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.58, 0.68, drift(s.x, s.z, 0.1, 19)), size: (g) => 1.0 + g.b * 0.7, tint: petals(2) },
+    { geometry: flower(0), spacing: 0.72, seed: 31, range: 30, cast: false, max: 1500, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.5, 0.64, drift(s.x, s.z, 0.14, 5)), size: (g) => 0.72 + g.b * 0.42, tint: petals(0) },
+    { geometry: flower(1), spacing: 0.85, seed: 32, range: 28, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.56, 0.68, drift(s.x, s.z, 0.12, 11)), size: (g) => 0.75 + g.b * 0.4, tint: petals(1) },
+    { geometry: flower(2), spacing: 0.8, seed: 33, range: 30, cast: false, max: 900, chance: (s) => 0.9 * layerAmount('flowers', s.p) * meadow(s) * smoothstep(0.58, 0.68, drift(s.x, s.z, 0.1, 19)), size: (g) => 0.85 + g.b * 0.5, tint: petals(2) },
     { geometry: tallGrass(), spacing: 1.6, seed: 35, range: 40, cast: false, max: 600, chance: (s) => 0.5 * layerAmount('weeds', s.p) * meadow(s, 0.38) * smoothstep(0.42, 0.66, drift(s.x, s.z, 0.17, 23)) * notInView(s.x, s.z, 0.8), size: (g) => 0.75 + g.b * 0.55, tint: green },
     { geometry: bush(0), spacing: 4.2, seed: 41, range: 75, cast: true, max: 260, chance: (s) => (0.12 + 0.5 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * smoothstep(0.36, 0.6, drift(s.x, s.z, 0.08, 29)) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.8, tint: green },
     { geometry: bush(1), spacing: 5.2, seed: 43, range: 60, cast: true, max: 140, chance: (s) => (0.1 + 0.4 * layerAmount('bushes', s.p)) * smoothstep(0.06, 0.2, s.p) * meadow(s, 0.5) * notInView(s.x, s.z), size: (g) => 0.75 + g.b * 0.6, tint: petals(3) },
@@ -90,7 +92,7 @@ function species(): Species[] {
         const near = nearestOnStream(s.x, s.z);
         const stream = s.p >= 0.4 ? Math.abs(near.distance - 1.5) : 9;
         const shore = Math.min(Math.abs(poolEdge(s.x, s.z, s.p)), stream);
-        if (shore > 0.4 || Math.hypot(s.x - FALL.x, s.z - FALL.baseZ) < 3 || pathDistance(s.x, s.z) < 1.6) return 0;
+        if (shore > 0.4 || poolEdge(s.x, s.z, s.p) < -0.45 || Math.hypot(s.x - FALL.x, s.z - FALL.baseZ) < 3 || pathDistance(s.x, s.z) < 1.6) return 0;
         // Bunches along the bank, leaving the near shore open.
         const front = s.z > 1.5 && Math.abs(s.x) < 3.6 ? 0 : 1;
         return front * smoothstep(0.5, 0.62, drift(s.x, s.z, 0.28, 53));
@@ -122,6 +124,7 @@ export class Scatter implements System {
   private layers: Layer[];
   private tier!: TierSettings;
   private last = new THREE.Vector2(1e9, 0);
+  private lastYaw = 0;
   private ctx: StateContext | null = null;
 
   constructor(scene: THREE.Scene) {
@@ -178,8 +181,16 @@ export class Scatter implements System {
   update(ctx: FrameContext) {
     const air = ctx.mode !== 'walk';
     const c = air ? { x: 0, z: 0 } : ctx.player;
-    if (Math.hypot(c.x - this.last.x, c.z - this.last.y) < 2.5) return;
+    const dir = ctx.camera.getWorldDirection(V());
+    const yaw = Math.atan2(dir.x, dir.z);
+    const turned = Math.abs(Math.atan2(Math.sin(yaw - this.lastYaw), Math.cos(yaw - this.lastYaw)));
+    if (Math.hypot(c.x - this.last.x, c.z - this.last.y) < 2.5 && (air || turned < 0.3)) return;
     this.last.set(c.x, c.z);
+    this.lastYaw = yaw;
+    // Half the view plus room to turn before the next refill.
+    const half = Math.atan(Math.tan((ctx.camera.fov * Math.PI) / 360) * ctx.camera.aspect) + 0.5;
+    const behind = Math.cos(Math.min(Math.PI, half));
+    const fl = Math.hypot(dir.x, dir.z) || 1;
     for (const l of this.layers) {
       l.inst.clear();
       // From the air only what reads at that size.
@@ -187,6 +198,8 @@ export class Scatter implements System {
       for (const it of l.items) {
         const d = Math.hypot(it.x - c.x, it.z - c.z);
         if (d > range) continue;
+        // Out of sight behind the player, and no shadow to miss.
+        if (!air && !l.s.cast && d > 5 && Math.abs(dir.y) < 0.75 && ((it.x - c.x) * dir.x + (it.z - c.z) * dir.z) / (d * fl) < behind) continue;
         // Ease down to nothing at the edge of the range.
         const k = smoothstep(range, range * 0.82, d);
         l.inst.add(V(it.x, it.y - 0.02, it.z), it.b * 50, it.scale * k, it.tint);

@@ -256,7 +256,7 @@ void main() {
   vFly = fly;
   vQ = position.xy;
   vec4 mv = viewMatrix * vec4(p, 1.0);
-  mv.xy += position.xy * mix(0.035 + 0.03 * aSeed.w, 0.13, fly);
+  mv.xy += position.xy * mix(0.022 + 0.022 * aSeed.w, 0.13, fly);
   gl_Position = projectionMatrix * mv;
 }`;
 const MOTE_FRAG = /* glsl */ `
@@ -317,7 +317,7 @@ void main() {
   vec2 xz = aSeed.xy * tile;
   xz = xz + tile * floor((uPlayer.xz - xz) / tile + 0.5);
   vec3 foot = vec3(xz.x, sampleField(xz).x - 0.5, xz.y);
-  vec3 axis = normalize(uSunDir + vec3(0.0, 0.55, 0.0));
+  vec3 axis = normalize(vec3(0.5, 1.0, -0.22));
   float len = 17.0;
   vec3 mid = foot + axis * len * (position.y * 0.5 + 0.5);
   vec3 side = normalize(cross(axis, cameraPosition - mid));
@@ -416,7 +416,7 @@ export class Life implements System {
     this.uTop.value.set(OLD_TREE.x, ctx.field.heightAt(OLD_TREE.x, OLD_TREE.z) + 6.4 * (0.82 + 0.34 * ctx.p), OLD_TREE.z);
     this.uShare.value = 0.2 + 0.8 * k;
     this.petals.visible = ctx.p > 0.05;
-    this.uBeams.value = smoothstep(0.55, 1, ctx.p) * 0.3;
+    this.uBeams.value = smoothstep(0.55, 1, ctx.p) * 0.2;
     this.beams.visible = this.uBeams.value > 0;
     const key = (Math.round(ctx.p * 20) / 20).toFixed(2);
     if (key !== this.turtleKey) {
